@@ -6,11 +6,80 @@ Agent Loadout is a local MCP server, CLI, and web catalog. It tracks what is tre
 official MCP registry, labels the risks, and installs MCP servers and skills into the harnesses you use:
 **Claude Code, Codex CLI, Cursor, Gemini CLI, OpenCode, and OpenBot** — only after you approve.
 
-## Install with your AI agent
+## Install
 
-Paste this to your agent (Claude Code, Codex, Cursor, Gemini CLI, OpenCode):
+One command. You can run it yourself or paste it to your agent; it asks no questions.
+
+**Linux and macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BagusFary/agentloadout/v0.6.0/install.sh | sh
+```
+
+**Windows (experimental, not tested on a real Windows computer yet),** in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/BagusFary/agentloadout/v0.6.0/install.ps1 | iex
+```
+
+Or paste this to your agent (Claude Code, Codex, Cursor, Gemini CLI, OpenCode):
 
 > Install Agent Loadout from https://github.com/BagusFary/agentloadout following its README.
+
+The installer checks `git`, installs [uv](https://docs.astral.sh/uv/) with the official Astral installer
+when it is missing (pinned to one uv release), installs Agent Loadout with `uv tool install`, registers the
+`agentloadout` MCP server and a short guide skill in every detected harness (`agentloadout setup --yes`),
+downloads the ready-made catalog and ends with `agentloadout doctor`. It never uses `sudo` and never edits
+your shell profile itself (the uv installer may add `~/.local/bin` to it). Running it again updates an
+older install and skips the same version. Its log is `install.log` in the data folder and never holds a
+token or the one-time code.
+
+Then:
+
+1. **Run the command** above (you or your agent).
+2. **Restart your harness** so it starts the MCP server: Claude Code, Codex, Gemini CLI and OpenCode:
+   start a new session; Cursor: reload the window. OpenBot: see [OpenBot](#openbot).
+3. **Create the approval PIN, once. You do this, not the agent.** Every install or removal plan needs it.
+   - **Linux: in the web page.** Run `agentloadout ui` in your own terminal and open the address it shows
+     (usually `http://127.0.0.1:8787`; the installer prints it too) in a browser on this computer. The page
+     asks for the one-time code (below), then the PIN (at least 8 digits; longer is safer, see *Limits*),
+     then an optional GitHub token.
+   - **macOS and Windows: in your own terminal:** `agentloadout set-pin`. (It works on Linux too.)
+4. **The catalog is ready.** Ask your agent: "Find an MCP server for Postgres in Agent Loadout".
+
+**The one-time code (Linux).** The code is 8 digits, printed only to your own terminal: in the installer's
+summary when you ran it yourself, or by `agentloadout pin-code` (never to a pipe, a file, a log or an
+agent). It works once, for 30 minutes, and locks after 5 wrong tries; `agentloadout pin-code` makes a new
+one. It only works while no PIN exists, and only at `http://127.0.0.1:<port>` on this computer, not over
+the network. **The code is only for you: never give it to an AI agent and never paste it into a chat.**
+Type it only into the web page. If your agent ran the installer, no code is shown: run
+`agentloadout pin-code` in a terminal you opened yourself. The check that refuses agents is a hurdle, not a
+wall (see *Limits*): keep the code between you and the web page.
+
+> **Agents: never approve a plan.** Do not run `agentloadout approve`, `set-pin` or `pin-code`, do not
+> call the approval or setup web API, do not edit files in the Agent Loadout data folder, do not use a
+> pseudo-terminal, and never ask for the PIN or the one-time code. Create the plan and ask the user to
+> approve it.
+
+**Uninstall:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BagusFary/agentloadout/v0.6.0/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/BagusFary/agentloadout/v0.6.0/install.ps1))) --uninstall
+```
+
+This removes the MCP server and guide skill from your harnesses and the program. The data folder (catalog,
+plans, PIN) stays unless you add `--purge`. uv itself is never removed.
+
+**Note:** there is no PyPI release. The package called `agentloadout` on PyPI belongs to a different
+project; do not install it from PyPI (with pip, uv or uvx).
+
+## Advanced: manual install
+
+The same steps by hand, without the installer.
 
 **Prerequisites:** [uv](https://docs.astral.sh/uv/) and `git`.
 
@@ -40,23 +109,20 @@ Never paste a token into an agent chat.
 **3. Restart your harness** so it starts the MCP server: Claude Code, Codex, Gemini CLI and OpenCode —
 start a new session; Cursor — reload the window.
 
-**4. The user sets an approval PIN, once, in their own terminal** (not through the agent):
+**4. The user sets an approval PIN, once** (not through the agent): on Linux in the web page with the
+one-time code (`setup` prints one at its end when you run it in your own terminal; see *Install*), or on any
+system in their own terminal:
 
 ```bash
 agentloadout set-pin      # or "$(uv tool dir --bin)/agentloadout" set-pin
 ```
 
-The PIN has at least 8 digits; a longer one is safer (see *Limits*). Every install or removal plan needs
-this PIN to be approved, in the terminal or in the web UI.
+**First catalog.** The first time an agent uses the catalog, Agent Loadout fills it from the ready-made
+catalog (a snapshot built daily on GitHub) in seconds, when one is published. Otherwise, or with
+`[catalog] source = "github"`, it fetches every repository from GitHub in the background. Either way it is
+refreshed when it is older than 24 hours.
 
-> **Agents: never approve a plan.** Do not run `agentloadout approve` or `set-pin`, do not call the
-> approval web API, do not edit files in the Agent Loadout data folder, do not use a pseudo-terminal,
-> and never ask for the PIN. Create the plan and ask the user to approve it.
-
-**First catalog.** The catalog is fetched in the background the first time an agent uses it and refreshed
-when it is older than 24 hours.
-
-How long that takes:
+How long a fetch from GitHub takes:
 
 | | First run | Complete data |
 |---|---|---|
@@ -79,9 +145,6 @@ uv tool uninstall agentloadout                         # the program
 
 Config backups and the data folder (catalog, plans, PIN) stay; `uninstall` prints where. A skill of your
 own that happens to be called `agentloadout` is never touched.
-
-**Note:** there is no PyPI release. The package called `agentloadout` on PyPI belongs to a different
-project; do not install it from PyPI (with pip, uv or uvx).
 
 ## OpenBot
 
@@ -159,6 +222,8 @@ agentloadout ui            # local web catalog at http://127.0.0.1:8787
 agentloadout plans         # plans waiting for approval
 agentloadout approve <id>  # approve (interactive terminal + PIN)
 agentloadout set-pin       # set or change the approval PIN       (--reset: forgot it)
+agentloadout pin-code      # Linux: one-time code for the first-PIN web page (only for you, never an agent)
+agentloadout doctor        # check uv, harnesses, PIN, token, catalog and web port  (--online)
 agentloadout set-password  # web password, needed for your phone   (--reset: forgot it, --off: remove)
 agentloadout set-token     # GitHub token, hidden input              (--test, --clear, --from-env)
 agentloadout upgrade       # upgrade Agent Loadout itself            (--check, --to vX.Y.Z, --pre)
@@ -400,8 +465,11 @@ Every config file is backed up before it changes; removing an item restores it.
   is stored in the same file as the PIN hash, so deleting it also deletes the PIN, and an unreadable
   record locks approvals.
   `set-pin` and `set-password` refuse to run inside an agent session (`CLAUDECODE`, `AI_AGENT`,
-  `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID`, `OPENBOT_AGENT_PROCESS`) and changing
-  either needs the old one (or `--reset`, which leaves a visible trail). The plan records how it was
+  `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID`, `OPENBOT_AGENT_PROCESS`; on Linux also
+  when a parent process carries one, or when the parent processes cannot be read) and changing
+  either needs the old one (or `--reset`, which leaves a visible trail). `pin-code` refuses the same way.
+  The first PIN can also be created in the web page (Linux only, `127.0.0.1` only, only while no PIN
+  exists) with the one-time code from the user's terminal; that code, not the agent check, is the safeguard. The plan records how it was
   approved (`approved_by: pin:cli` or `pin:web`) and with which PIN generation.
 - **Inspect before install.** `inspect_repo` clones repositories into a scratch folder and never runs
   them. It flags download-and-run commands, install scripts, credential access, obfuscation, and prompt
@@ -415,7 +483,8 @@ Every config file is backed up before it changes; removing an item restores it.
   secret and can be recomputed), call the Python API, delete the PIN file and set a new PIN through a
   pseudo-terminal with the agent variables removed, run `agentloadout upgrade --to`/`--pre` or a downgrade
   the same way (the "human at a terminal" check is a terminal plus no agent variables), or edit harness
-  configs directly. None of these is a
+  configs directly, or start `pin-code` detached from itself (for example with `setsid -f`) so that no
+  parent process carries an agent marker. None of these is a
   documented one-step path, and each is a deliberate file change your harness shows you. The resets
   (`set-pin --reset`, `set-password --reset`) are traces, not barriers: a program running as you could
   run them too, but the reset time stays visible in `where` and the web UI. Keep your harness' own

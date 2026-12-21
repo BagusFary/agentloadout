@@ -58,6 +58,12 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   stored as the last error, so the web shows it.
 
 ### Changed
+- README: *Install* is one command (`curl … | sh` for Linux and macOS, `install.ps1` for Windows,
+  experimental) followed by: restart the harness, the user creates the PIN (Linux: in the web page with the
+  8-digit terminal code, never given to an agent; macOS and Windows: `agentloadout set-pin`), the catalog is
+  ready. The manual `uv tool install` steps moved to *Advanced: manual install*. The end of `setup` prints
+  the same numbered steps, and the MCP server instructions and the guide skill name the web page and
+  `pin-code` next to `set-pin` for the first PIN. A test keeps the README install URLs on the package version.
 - `pin-code`, the code at the end of `setup`, `set-pin` and `set-password` now also refuse on Linux when a
   parent process carries an agent marker, so clearing the markers with `env -u … script -qc …` inside an
   agent no longer works; when the parent chain cannot be read they refuse (fail closed). This makes it

@@ -45,3 +45,14 @@ def test_installers_carry_the_package_version():
     sh = re.search(r'^VERSION="([^"]+)"', (ROOT / "install.sh").read_text(), re.M)[1]
     ps1 = re.search(r'^\$Version = "([^"]+)"', (ROOT / "install.ps1").read_text(), re.M)[1]
     assert sh == ps1 == __version__
+
+
+def test_readme_install_commands_carry_the_package_version():
+    """The one-command install in the README names the installer of this version (RELEASING.md step 4)."""
+    readme = (ROOT / "README.md").read_text()
+    install = readme[readme.index("## Install\n"):readme.index("## Advanced: manual install")]
+    urls = re.findall(r"https://raw\.githubusercontent\.com/BagusFary/agentloadout/v([^/]+)/install\.(sh|ps1)", install)
+    assert {kind for _, kind in urls} == {"sh", "ps1"}, urls
+    assert {v for v, _ in urls} == {__version__}, urls
+    manual = readme[readme.index("## Advanced: manual install"):readme.index("## OpenBot")]
+    assert f'agentloadout@v{__version__}"' in manual

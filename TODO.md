@@ -21,6 +21,20 @@ Catatan: web hanya hidup selama laptop HomeLab Soulmate menyala.
 - [ ] Utang kontras seluruh aplikasi: teks putih tombol primer di atas `--accent` 4,01:1 (terang) dan
   3,64:1 (gelap), di bawah 4,5:1 (axe color-contrast). Sama di katalog dan wizard karena dari token
   global; diperbaiki sekali untuk semuanya, bukan di T3 (keputusan Mba Dinda, review UI T3).
+- [ ] Belum teruji di mesin sungguhan: `install.sh` di macOS (git dari Xcode CLT, `~/Library/...`),
+  `install.ps1` di Windows dengan PowerShell 5.1 dan 7 (PATH dari registry, folder tool uv, junction),
+  dan `install.sh` di terminal manusia sungguhan (kode hanya diuji lewat pty dan seam tes).
+- [ ] Wizard PIN di web untuk macOS dan Windows: sekarang hanya Linux, karena pemeriksaan proses peminta
+  butuh `/proc`. macOS/Windows tetap `agentloadout set-pin`. Butuh cara lain memeriksa proses peminta
+  sebelum wizard dibuka di sana.
+- [ ] Atestasi snapshot katalog: unduhan hanya dicek sha256 dari manifest di rilis yang sama (bukan tanda
+  tangan). Tambah atestasi build GitHub atau tanda tangan, lalu verifikasi di klien. Installer uv dari
+  Astral juga belum dicek checksum-nya.
+- [ ] Rilis: perintah install di README menunjuk `v0.6.0`, padahal tag itu belum memuat `install.sh` /
+  `install.ps1` (404 sampai rilis berikutnya). Commit rilis mengganti versi di README bersama pyproject dan
+  installer (RELEASING.md langkah 4; `tests/test_packaging.py` memeriksanya), lalu cek URL 200 setelah tag.
+- [ ] Opsional (catatan Mba Dinda, review ulang T3): jarak catatan kaki ke tombol "Buka katalog" di layar
+  "Penyiapan tidak tersedia di sini" agak rapat (6px).
 
 ## Catatan 13 Nov 2026 (malam)
 - 3: `scripts/sync_state.py` + routine harian membaca daftar MCP/skill OpenBot.

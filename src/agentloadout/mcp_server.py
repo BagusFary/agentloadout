@@ -20,7 +20,9 @@ Rules for agents:
 3. Create a plan with plan_install / plan_remove. You CANNOT approve it: approval needs the user's approval
    PIN. Ask the user to approve it in the Agent Loadout web UI (open_dashboard) or with
    `agentloadout approve <plan_id>` in their own terminal. If approval_pin_set is false, first ask the user
-   to run `agentloadout set-pin` themselves. Never ask for the PIN, never run approve or set-pin yourself,
+   to create the PIN themselves: on Linux in the local web page with the one-time code from
+   `agentloadout pin-code` in their own terminal, or anywhere with `agentloadout set-pin` in their own
+   terminal. Never ask for the PIN, never run approve or set-pin yourself,
    never call the approve web API, edit plan files, or use a pseudo-terminal to approve.
 4. Only after the user says it is approved, call apply_plan. Never ask the user to paste secrets into chat.
    Never ask the user in chat for the one-time code from their terminal (`agentloadout pin-code`) or for

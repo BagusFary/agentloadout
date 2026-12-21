@@ -193,14 +193,21 @@ def cmd_setup(a):
         if tok:
             _store_token(tok, "cli")
     _offer_password(a)
-    print("\nSelesai. Buka ulang harness-mu, lalu minta agen: \"cari MCP untuk postgres di Agent Loadout\".")
-    if not pin.is_set():
-        _first_pin_hint()
-    if config.github_token():
-        print("Katalog diambil otomatis saat pertama dipakai (dengan token: sekitar 5–10 menit).")
+    # the same order as install.sh's summary and the README: restart, PIN (the user), catalog ready
+    print("\nSelesai. Langkah berikutnya:")
+    print(f"  1. Restart aplikasi agen Anda (tutup lalu buka lagi {', '.join(h.name for h in chosen)}).")
+    if pin.is_set():
+        print("  2. PIN persetujuan sudah ada.")
     else:
-        print("Katalog diambil otomatis saat pertama dipakai. Tanpa token GitHub, data awal muncul dalam beberapa menit,\n"
-              "lalu item yang belum diperiksa dilengkapi bertahap (batas 60 request/jam). Lihat README.")
+        _first_pin_hint()
+    print("  3. Katalog siap. Minta agen: \"cari MCP untuk postgres di Agent Loadout\".")
+    if config.github_token():
+        print("     Katalog diisi saat pertama dipakai: dari katalog siap pakai dalam hitungan detik bila tersedia,\n"
+              "     selain itu diambil dari GitHub (dengan token: sekitar 5–10 menit).")
+    else:
+        print("     Katalog diisi saat pertama dipakai: dari katalog siap pakai dalam hitungan detik bila tersedia.\n"
+              "     Selain itu diambil dari GitHub: tanpa token data awal muncul dalam beberapa menit, lalu item yang\n"
+              "     belum diperiksa dilengkapi bertahap (batas 60 request/jam). Lihat README.")
     print(f"Data: {paths.home()}   Web lokal: agentloadout ui")
     return 0
 
@@ -279,16 +286,18 @@ def _first_pin_hint():
         try:
             code, until = _new_code()
         except pin.PinAlreadySet:
+            print("  2. PIN persetujuan sudah ada.")
             return
-        print("\nBuat PIN persetujuan (PENGGUNA, bukan agen) di browser komputer ini. Web belum berjalan? "
-              "Jalankan: agentloadout ui")
+        print("  2. Buat PIN persetujuan (Anda, bukan agen) di browser komputer ini.\n"
+              "     Web belum berjalan? Jalankan: agentloadout ui")
         _print_code(code, until, port)
     elif peerproc.supported():
-        print(f"\nSebelum persetujuan pertama, PENGGUNA (bukan agen) membuat PIN di http://127.0.0.1:{port}.\n"
-              "Buat kode di terminal Anda: agentloadout pin-code   (atau: agentloadout set-pin)")
+        print(f"  2. Buat PIN persetujuan (Anda, bukan agen) di http://127.0.0.1:{port}.\n"
+              "     Buat kodenya di terminal yang Anda buka sendiri: agentloadout pin-code   (atau: agentloadout set-pin)\n"
+              "     Kode ini hanya untuk Anda. Jangan berikan kode ini ke agen AI atau tempel ke chat.")
     else:
-        print("Sebelum persetujuan pertama, PENGGUNA (bukan agen) menjalankan di terminalnya sendiri:\n"
-              "  agentloadout set-pin")
+        print("  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):\n"
+              "       agentloadout set-pin")
 
 
 def cmd_pin_code(a):

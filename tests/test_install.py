@@ -108,6 +108,10 @@ def test_setup_registers_absolute_command_not_uvx(sb):
     spec = json.loads((sb.home / ".cursor" / "mcp.json").read_text())["mcpServers"]["agentloadout"]
     assert os.path.isabs(spec["command"]) and "uvx" not in Path(spec["command"]).name
     assert "set-pin" in r.stdout  # tells the user to set the approval PIN
+    # the README order: restart the harness, the user makes the PIN, the catalog is ready
+    out = r.stdout
+    assert out.index("  1. Restart aplikasi agen Anda (tutup lalu buka lagi Cursor)") \
+        < out.index("  2. Buat PIN persetujuan") < out.index("  3. Katalog siap.")
 
 
 # ------------------------------------------------------------------ git install, offline MCP (H1, H2)

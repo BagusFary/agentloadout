@@ -23,7 +23,9 @@ MCP server (tools below) and the `agentloadout` command.
 6. **You cannot approve the plan.** Approval needs the user's approval PIN. Ask the user to approve it
    in the Agent Loadout web UI (`open_dashboard` returns the address) or in their own terminal:
    `agentloadout approve <plan_id>`. If the plan says `approval_pin_set: false`, first ask the user to
-   run `agentloadout set-pin` themselves, in their own terminal, before the first approval.
+   create the PIN themselves before the first approval: on Linux in the local web page (`open_dashboard`)
+   with the one-time code from `agentloadout pin-code`, which they run in a terminal they opened
+   themselves; on any system with `agentloadout set-pin` in their own terminal.
 7. Only after the user says it is approved, call `apply_plan`. Report each harness result.
    OpenBot targets come back as `awaiting_agent`: an OpenBot agent runs the `agent_instructions`, checks
    with `openbot.list_mcp_servers`, then calls `report_agent_step(plan_id, "openbot", ok, detail)`.
@@ -71,6 +73,7 @@ MCP server (tools below) and the `agentloadout` command.
 - `agentloadout ui` — open the local web catalog
 - `agentloadout plans` / `approve <id>` / `reject <id>` — review agent plans
 - `agentloadout set-pin` / `set-pin --reset` — set, change or reset the approval PIN (the user, in their own terminal)
+- `agentloadout pin-code` — Linux: one-time code for creating the first PIN in the web page (the user only)
 - `agentloadout set-password` / `--reset` — web password, needed to open the web UI from a phone (the user)
 - `agentloadout set-token` / `--test` / `--clear` — GitHub token (raises the API limit; web: Pengaturan)
 - `agentloadout upgrade --check` / `agentloadout upgrade --yes` — upgrade Agent Loadout itself
