@@ -126,7 +126,10 @@ class Sandbox:
                    AGENTLOADOUT_GITHUB_API=GITHUB.url, AGENTLOADOUT_SNAPSHOT_URL=NO_SNAPSHOT,
                    UV_TOOL_DIR=str(root / "uv" / "tools"), UV_TOOL_BIN_DIR=str(root / "uv" / "bin"),
                    UV_CACHE_DIR=str(root / "uv" / "cache"), UV_PYTHON_DOWNLOADS="never",
-                   PATH=_safe_path(root), PYTHONUNBUFFERED="1", LANG="C.UTF-8")
+                   PATH=_safe_path(root), PYTHONUNBUFFERED="1", LANG="C.UTF-8",
+                   # tests/seam/sitecustomize.py: the parent-process check stops at this pytest process
+                   PYTHONPATH=os.pathsep.join(filter(None, [str(ROOT / "tests" / "seam"), env.get("PYTHONPATH")])),
+                   AL_TEST_CHAIN_ROOT=str(os.getpid()))
         self.env = env
 
     # ---------------------------------------------------------------- runners

@@ -58,6 +58,16 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   stored as the last error, so the web shows it.
 
 ### Changed
+- `pin-code`, the code at the end of `setup`, `set-pin` and `set-password` now also refuse on Linux when a
+  parent process carries an agent marker, so clearing the markers with `env -u … script -qc …` inside an
+  agent no longer works; when the parent chain cannot be read they refuse (fail closed). This makes it
+  harder, it does not prevent it: a command started detached from the agent (`setsid -f`, a new terminal
+  window) with a clean environment still passes. macOS and Windows check the command's own environment only,
+  as before. The code lines in `pin-code`, `setup` and `install.sh` now say "Jangan berikan kode ini ke agen
+  AI atau tempel ke chat.", and the MCP server instructions and the guide skill tell agents never to ask for
+  the terminal code or the PIN in chat.
+- The first PIN from the web wizard is written to a private temporary file and then hard-linked to its name,
+  so it is never half-written and still only one of two requests at once creates it.
 - Without a GitHub token, "update the catalog" (MCP server, web, `agentloadout refresh`, routine) now downloads
   the snapshot instead of running the collector, so the anonymous 60 requests/hour no longer turn items back
   into "belum diperiksa". The collector stays the fallback for an empty catalog and runs as before with a token

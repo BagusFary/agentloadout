@@ -15,12 +15,14 @@ type RESET): it works on a locked or broken record, records reset_at, and revoke
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
 import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -214,9 +216,11 @@ class PinAlreadySet(PinError):
 
 def create_first(new: str, before=None, by: str = "web-wizard") -> int:
     """First PIN only (the web wizard): refuses when any PIN record exists, without counting a wrong PIN
-    (set_pin(new, None) would, and five calls would lock the owner out). The file is created with O_EXCL
-    under the lock, so of two concurrent calls exactly one wins. `before()` runs under the same lock just
-    before the write (the wizard consumes its one-time code there); when it raises, nothing is written."""
+    (set_pin(new, None) would, and five calls would lock the owner out). The record is written and synced
+    to a private temporary file first and then hard-linked to its final name: the link fails when the
+    name exists (so of two concurrent calls exactly one wins, also without the lock) and a crash never
+    leaves a half-written PIN file. `before()` runs under the lock just before the write (the wizard
+    consumes its one-time code there); when it raises, nothing is written."""
     if not valid_format(new):
         raise PinError(f"PIN harus {MIN_DIGITS}–{MAX_DIGITS} digit angka.")
     with _threads, filelock.exclusive(lock_file()):
@@ -226,14 +230,20 @@ def create_first(new: str, before=None, by: str = "web-wizard") -> int:
             before()
         gen = _fresh_gen()
         text = json.dumps(_record(new, by, gen, None))
+        final = pin_file()
+        fd, tmp = tempfile.mkstemp(dir=final.parent, prefix=".approval_pin.", suffix=".tmp")  # mode 0600
         try:
-            fd = os.open(pin_file(), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            raise PinAlreadySet() from None
-        with os.fdopen(fd, "w") as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
+            with os.fdopen(fd, "w") as fh:
+                fh.write(text)
+                fh.flush()
+                os.fsync(fh.fileno())
+            try:
+                os.link(tmp, final)
+            except FileExistsError:
+                raise PinAlreadySet() from None
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         return gen
 
 

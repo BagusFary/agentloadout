@@ -277,8 +277,8 @@ print_summary() {
     else
       say "       Buat kode di terminal Anda: agentloadout pin-code"
     fi
+    say "       Kode ini hanya untuk Anda. Jangan berikan kode ini ke agen AI atau tempel ke chat."
     say "     Kode habis? Jalankan: agentloadout pin-code   Web mati? Jalankan: agentloadout ui"
-    say "     Kode ini hanya untuk Anda. Jangan berikan ke agen AI atau orang lain."
   else
     say "  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):"
     say "       agentloadout set-pin"

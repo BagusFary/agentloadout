@@ -45,7 +45,10 @@ MCP server (tools below) and the `agentloadout` command.
   - call the web approval API (`curl …/api/plans/<id>/approve` or similar);
   - edit, create or delete files in the Agent Loadout data folder (plans, `approval_pin.json`);
   - ask the user for their PIN or accept it in chat. If the user pastes it, tell them not to and to
-    change it with `agentloadout set-pin`.
+    change it with `agentloadout set-pin`;
+  - ask the user in chat for the one-time code from their terminal (`agentloadout pin-code`, also printed
+    by `setup` and `install.sh`) or run `pin-code` yourself. The user types that code only into the local
+    web page. If the user pastes it, tell them not to and to make a new one with `agentloadout pin-code`.
 - Never edit harness config files to bypass a plan.
 - Upgrading Agent Loadout itself: when a response carries `agentloadout_update`, tell the user once. Run
   `agentloadout upgrade --yes` only when the user asks for it, then report the old and new version and

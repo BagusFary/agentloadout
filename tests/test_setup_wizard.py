@@ -394,9 +394,58 @@ def test_pin_code_prints_only_to_a_human_terminal(sb):
     shown = out.split("Kode penyiapan PIN: ")[1][:9].replace(" ", "")
     assert shown.isdigit() and shown not in code_file(sb).read_text()
     assert f"http://127.0.0.1:{sb.port}" in out and "Berlaku sampai " in out
+    assert "Jangan berikan kode ini ke agen AI atau tempel ke chat." in out
     sb.set_pin(PIN)
     rc, out = sb.pty("pin-code")
     assert rc == 1 and "PIN sudah dibuat, kode tidak diperlukan." in out and "set-pin --reset" in out
+
+
+# a parent process with an agent marker that starts the CLI with the marker removed, as
+# `env -u CLAUDECODE script -qc "agentloadout pin-code" /dev/null` does (review W1)
+CLEAN_CHILD = ("import os, subprocess, sys\n"
+               "env = {k: v for k, v in os.environ.items() if k != 'CLAUDECODE'}\n"
+               "sys.exit(subprocess.call([sys.executable, '-m', 'agentloadout.cli', *sys.argv[1:]], env=env))")
+
+
+@pytest.mark.parametrize("cmd", ["pin-code", "set-pin"])
+def test_marker_on_a_parent_process_is_refused(sb, cmd):
+    from agentloadout import peerproc
+    if not peerproc.supported():
+        pytest.skip("Linux /proc only")
+    rc, out = sb.pty("-c", CLEAN_CHILD, cmd, exe=sys.executable, extra_env={"CLAUDECODE": "1"})
+    assert rc in (1, 2) and "penanda agen ada di proses induknya" in out, out
+    assert "Kode penyiapan PIN" not in out and "PIN baru" not in out
+    assert not code_file(sb).exists() and not pin_file(sb).exists()
+    rc, out = sb.pty("-c", CLEAN_CHILD, "pin-code", exe=sys.executable)  # same chain, no marker: works
+    assert rc == 0 and "Kode penyiapan PIN: " in out, out
+
+
+def test_unreadable_parent_chain_is_refused(sb):
+    r = sb.py("import sys\nfrom agentloadout import cli, peerproc\n"
+              "if not peerproc.supported(): sys.exit(0)\n"
+              "peerproc.chain_verdict = lambda pid: 'unknown'\n"
+              "print(cli._code_refusal())\nprint(cli._human_terminal('set-pin'))")
+    if r.stdout:
+        assert "tidak bisa diperiksa" in r.stdout and r.stdout.split()[-1] == "2"
+        assert "set-pin ditolak: asal perintah ini tidak bisa diperiksa" in r.stderr
+
+
+def test_code_lines_warn_against_chat_and_agents():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    warn = "Jangan berikan kode ini ke agen AI atau tempel ke chat."
+    assert warn in (root / "src/agentloadout/cli.py").read_text() and warn in (root / "install.sh").read_text()
+    from agentloadout import mcp_server
+    assert "Never ask the user in chat for the one-time code" in mcp_server.INSTRUCTIONS
+    skill = (root / "src/agentloadout/skill/agentloadout/SKILL.md").read_text()
+    assert "ask the user in chat for the one-time code from their terminal (`agentloadout pin-code`" in skill
+
+
+def test_create_first_leaves_no_temp_file(sb):
+    sb.py("from agentloadout import pin\npin.create_first('24681357')\n"
+          "try:\n    pin.create_first('99999999')\nexcept pin.PinAlreadySet: pass\nelse: raise SystemExit(1)")
+    assert [p.name for p in sb.al.iterdir() if p.name.endswith(".tmp")] == []
+    assert pin_file(sb).stat().st_mode & 0o777 == 0o600
 
 
 # ------------------------------------------------------------------ the wizard page (frontend)

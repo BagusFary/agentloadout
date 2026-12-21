@@ -212,15 +212,44 @@ def _web_port() -> int:
     return int(ui["port"]) if ui and ui.get("port") else int(config.web()["port"])
 
 
-def _code_refusal() -> str | None:
-    """Why a one-time PIN code may not be shown here: it is for human eyes on a terminal only."""
+def _agent_here() -> str | None:
+    """Why this process counts as run by an agent, or None. Used by pin-code, setup's code, set-pin and
+    set-password.
+
+    Agent markers (pin.AGENT_MARKERS) in this process's environment, and on Linux also in its parent
+    processes: `env -u CLAUDECODE script -qc "agentloadout pin-code" /dev/null` clears this process's
+    markers, but the agent shell that started it still has them. When the chain cannot be read on Linux
+    the answer is "refuse" (fail closed); other systems check this process only, as before.
+
+    This makes it harder, it does not prevent it: an agent can still start the command detached from
+    itself (`setsid -f`, a systemd unit, a new terminal window) with a clean environment, and no parent
+    then carries a marker. The terminal code and the PIN stay secrets the user must not hand to an agent."""
     from . import peerproc, pin
-    if not peerproc.supported():
-        return "Wizard PIN di web baru tersedia di Linux. Buat PIN di terminal Anda sendiri: agentloadout set-pin"
     found = pin.agent_markers()
     if found:
-        return ("GAGAL Perintah ini berjalan di dalam agen (" + ", ".join(found) + "). Kode hanya untuk Anda: "
-                "jalankan di terminal yang Anda buka sendiri.")
+        return "perintah ini berjalan di dalam agen (" + ", ".join(found) + ")"
+    if not peerproc.supported():
+        return None
+    try:
+        chain = peerproc.chain_verdict(os.getpid())
+    except Exception:  # noqa: BLE001 - anything odd is refused, never allowed
+        chain = "unknown"
+    if chain == "agent":
+        return "perintah ini dijalankan oleh agen (penanda agen ada di proses induknya)"
+    if chain != "ok":
+        return "asal perintah ini tidak bisa diperiksa (proses induk tidak terbaca)"
+    return None
+
+
+def _code_refusal() -> str | None:
+    """Why a one-time PIN code may not be shown here: it is for human eyes on a terminal only."""
+    from . import peerproc
+    if not peerproc.supported():
+        return "Wizard PIN di web baru tersedia di Linux. Buat PIN di terminal Anda sendiri: agentloadout set-pin"
+    why = _agent_here()
+    if why:
+        return ("GAGAL " + why[0].upper() + why[1:] + ". Kode hanya untuk Anda: "
+                "jalankan di terminal yang Anda buka sendiri, bukan dari aplikasi agen.")
     if not sys.stdout.isatty():
         return "GAGAL Kode hanya dicetak di terminal interaktif yang Anda buka sendiri."
     return None
@@ -239,7 +268,7 @@ def _print_code(code: str, until: str, port: int):
     print(f"Kode penyiapan PIN: {code}")
     print(f"  Berlaku sampai {until} (30 menit), sekali pakai. Kode sebelumnya tidak berlaku lagi.")
     print(f"  Masukkan di http://127.0.0.1:{port} pada browser komputer ini.")
-    print("  Kode ini hanya untuk Anda. Jangan berikan ke agen AI atau orang lain.")
+    print("  Kode ini hanya untuk Anda. Jangan berikan kode ini ke agen AI atau tempel ke chat.")
 
 
 def _first_pin_hint():
@@ -518,10 +547,9 @@ def cmd_set_token(a):
 
 def _human_terminal(what: str) -> int:
     """Secrets are set by the human in their own terminal: refuse inside an agent or without a terminal."""
-    from . import pin
-    found = pin.agent_markers()
-    if found:
-        print(f"{what} ditolak: perintah ini berjalan di dalam agen (" + ", ".join(found) + ").\n"
+    why = _agent_here()
+    if why:
+        print(f"{what} ditolak: {why}.\n"
               "Hanya pengguna yang boleh menjalankannya, di terminalnya sendiri di luar agen.", file=sys.stderr)
         return 2
     if not sys.stdin.isatty():
