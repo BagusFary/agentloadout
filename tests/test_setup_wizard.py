@@ -448,6 +448,27 @@ def test_create_first_leaves_no_temp_file(sb):
     assert pin_file(sb).stat().st_mode & 0o777 == 0o600
 
 
+
+def test_a_failed_link_is_a_clear_message_not_a_500(sb):
+    """S3 (review seq 1392): a file system without hard links (or a read-only/full disk) is not a 500."""
+    sb.catalog()
+    ui = sb.ui(boot=OK_BOOT + "\nimport errno, os\n"
+                    "def _no_link(*a, **k): raise OSError(errno.EPERM, 'Operation not permitted')\n"
+                    "os.link = _no_link")
+    r = pin_step(ui, open_session(sb, ui))
+    assert r["status"] == 507 and r["json"]["reason"] == "pin_write", r
+    assert "agentloadout set-pin" in r["json"]["error"] and PIN not in r["text"]
+    assert not pin_file(sb).exists()
+    assert [p.name for p in sb.al.iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_setup_js_review_details():
+    """S4: server numbers are cast before they reach the page; S3: the write failure is shown as text."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "src/agentloadout/web/static/setup.js").read_text()
+    assert "S.min = Number(r.data.pin_min)" in js and "S.max = Number(r.data.pin_max)" in js
+    assert '(why === "rate" || why === "pin_write") && r.data.error) { setAlert(A.text(r.data.error))' in js
+
 # ------------------------------------------------------------------ the wizard page (frontend)
 def test_root_serves_the_wizard_only_on_first_local_run(sb, wiz):
     first = wiz.request("GET", "/")

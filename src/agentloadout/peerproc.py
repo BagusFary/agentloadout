@@ -2,8 +2,10 @@
 
 The client's TCP connection is looked up in /proc/net/tcp{,6} (local = client port, remote = server
 port), its socket inode in /proc/<pid>/fd, and then the environment of that process and of every parent
-is searched for pin.AGENT_MARKERS. Anything that cannot be determined counts as "unknown", which the
-wizard refuses (fail closed); other systems are "unsupported" and use `agentloadout set-pin`.
+is searched for pin.AGENT_MARKERS. When the connection's process or its own environment cannot be
+determined the answer is "unknown", which the wizard refuses (fail closed). A parent whose environment
+cannot be read (another user, or a process made non-dumpable with prctl) ends the walk as "ok": that
+is not fail closed. Other systems are "unsupported" and use `agentloadout set-pin`.
 
 This check is weak (rework B4): a browser started by an agent with a clean environment and detached from
 the agent passes, and so does a browser built into an agent app (its processes carry no markers). The
@@ -99,8 +101,9 @@ def parent(pid: int) -> int | None:
 
 def chain_verdict(pid: int, env_of=read_env, parent_of=parent) -> str:
     """'agent' when the process or a parent carries an agent marker, 'unknown' when the process itself
-    cannot be read, else 'ok'. The walk stops at a parent of another user (its environment is not ours to
-    read) or at pid 1."""
+    cannot be read, else 'ok'. The walk stops at pid 1 or at the first parent whose environment cannot
+    be read (another user, such as sshd, or a process that called prctl(PR_SET_DUMPABLE, 0)); that parent
+    and everything above it count as clean, an accepted gap (an SSH login must not be refused)."""
     env = env_of(pid)
     if env is None:
         return "unknown"

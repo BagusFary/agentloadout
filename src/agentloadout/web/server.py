@@ -437,6 +437,8 @@ class Handler(BaseHTTPRequestHandler):
         except setup_code.CodeError:
             return self.setup_fail(403, "session_expired", "Sesi penyiapan berakhir. Jalankan agentloadout pin-code, "
                                                             "lalu mulai lagi dari langkah 1.")
+        except pin.PinWriteFailed as e:  # the disk, not the user: a clear message instead of a bare 500
+            return self.setup_fail(507, "pin_write", str(e))
         except pin.PinError as e:
             return self.setup_fail(400, "pin_format", str(e))
         SETUP_SESSIONS.take(session)

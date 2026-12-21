@@ -466,7 +466,8 @@ Every config file is backed up before it changes; removing an item restores it.
   record locks approvals.
   `set-pin` and `set-password` refuse to run inside an agent session (`CLAUDECODE`, `AI_AGENT`,
   `CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID`, `OPENBOT_AGENT_PROCESS`; on Linux also
-  when a parent process carries one, or when the parent processes cannot be read) and changing
+  when a readable parent process carries one, and when the command's own process cannot be read; a
+  parent that cannot be read, such as `sshd`, is not checked) and changing
   either needs the old one (or `--reset`, which leaves a visible trail). `pin-code` refuses the same way.
   The first PIN can also be created in the web page (Linux only, `127.0.0.1` only, only while no PIN
   exists) with the one-time code from the user's terminal; that code, not the agent check, is the safeguard. The plan records how it was
@@ -483,8 +484,9 @@ Every config file is backed up before it changes; removing an item restores it.
   secret and can be recomputed), call the Python API, delete the PIN file and set a new PIN through a
   pseudo-terminal with the agent variables removed, run `agentloadout upgrade --to`/`--pre` or a downgrade
   the same way (the "human at a terminal" check is a terminal plus no agent variables), or edit harness
-  configs directly, or start `pin-code` detached from itself (for example with `setsid -f`) so that no
-  parent process carries an agent marker. None of these is a
+  configs directly, or start `pin-code` with no readable agent parent: detached from itself (for example
+  with `setsid -f`), or under a parent that made itself unreadable (`prctl(PR_SET_DUMPABLE, 0)`). Both are
+  accepted gaps: refusing unreadable parents would refuse every SSH login. None of these is a
   documented one-step path, and each is a deliberate file change your harness shows you. The resets
   (`set-pin --reset`, `set-password --reset`) are traces, not barriers: a program running as you could
   run them too, but the reset time stays visible in `where` and the web UI. Keep your harness' own

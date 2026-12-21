@@ -35,6 +35,14 @@ Catatan: web hanya hidup selama laptop HomeLab Soulmate menyala.
   installer (RELEASING.md langkah 4; `tests/test_packaging.py` memeriksanya), lalu cek URL 200 setelah tag.
 - [ ] Opsional (catatan Mba Dinda, review ulang T3): jarak catatan kaki ke tombol "Buka katalog" di layar
   "Penyiapan tidak tersedia di sini" agak rapat (6px).
+- [ ] Celah W1 yang diterima (review Mas Adit seq 1392, S1): pemeriksaan penanda agen di proses induk
+  (`pin-code`, `set-pin`, `set-password`, wizard) hanya gagal-tertutup untuk proses itu sendiri. Induk yang
+  tak terbaca (pengguna lain seperti `sshd`, atau proses yang memanggil `prctl(PR_SET_DUMPABLE, 0)`)
+  dianggap lolos, karena menolaknya berarti menolak semua login SSH. Jalan pintas yang diterima: `setsid -f`
+  / terminal baru dengan env bersih, dan induk non-dumpable. Pengaman utama tetap kode terminal dan PIN.
+- [ ] S2 (review Mas Adit seq 1392, untuk dinilai Mas Naafi): di Linux selama PIN belum ada, `/` dan
+  `/index.html` selalu menampilkan wizard, jadi tombol "Buka katalog" di layar "Penyiapan tidak tersedia di
+  sini" kembali ke layar yang sama. Belum diubah.
 
 ## Catatan 13 Nov 2026 (malam)
 - 3: `scripts/sync_state.py` + routine harian membaca daftar MCP/skill OpenBot.

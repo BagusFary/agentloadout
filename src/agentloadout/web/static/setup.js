@@ -129,8 +129,8 @@ async function loadState() {
   const r = await call("GET", "/api/setup/state");
   if (r.status !== 200) return null;
   if (r.data.port) S.port = r.data.port;
-  if (r.data.pin_min) S.min = r.data.pin_min;
-  if (r.data.pin_max) S.max = r.data.pin_max;
+  if (r.data.pin_min) S.min = Number(r.data.pin_min);
+  if (r.data.pin_max) S.max = Number(r.data.pin_max);
   return r.data;
 }
 // A wizard POST with the page token; one quiet retry with a fresh token when the page token ran out.
@@ -249,7 +249,7 @@ async function sendPin() {
   if (why === "session_expired") return sessionEnded(btn);
   if (why === "pin_format" || why === "pin_mismatch") return setErr(p1, r.data.error);
   if (why === "expired") { setAlert(A.stale()); return p1.focus(); }
-  if (why === "rate" && r.data.error) { setAlert(A.text(r.data.error)); return p1.focus(); }
+  if ((why === "rate" || why === "pin_write") && r.data.error) { setAlert(A.text(r.data.error)); return p1.focus(); }
   setAlert(A.pinDown()); p1.focus();
 }
 

@@ -225,12 +225,16 @@ def _agent_here() -> str | None:
 
     Agent markers (pin.AGENT_MARKERS) in this process's environment, and on Linux also in its parent
     processes: `env -u CLAUDECODE script -qc "agentloadout pin-code" /dev/null` clears this process's
-    markers, but the agent shell that started it still has them. When the chain cannot be read on Linux
-    the answer is "refuse" (fail closed); other systems check this process only, as before.
+    markers, but the agent shell that started it still has them. Only this process fails closed: when
+    its own environment cannot be read on Linux the answer is "refuse". A parent that cannot be read
+    (another user, such as sshd for an SSH login, or a process that made itself non-dumpable) ends the
+    walk and counts as clean; refusing there would refuse every SSH user. Other systems check this
+    process only, as before.
 
-    This makes it harder, it does not prevent it: an agent can still start the command detached from
-    itself (`setsid -f`, a systemd unit, a new terminal window) with a clean environment, and no parent
-    then carries a marker. The terminal code and the PIN stay secrets the user must not hand to an agent."""
+    This makes it harder, it does not prevent it. Accepted gaps: an agent can start the command detached
+    from itself (`setsid -f`, a systemd unit, a new terminal window) with a clean environment, or run it
+    under a parent that called `prctl(PR_SET_DUMPABLE, 0)` so the walk cannot read the agent's markers.
+    The terminal code and the PIN stay secrets the user must not hand to an agent."""
     from . import peerproc, pin
     found = pin.agent_markers()
     if found:
@@ -244,7 +248,7 @@ def _agent_here() -> str | None:
     if chain == "agent":
         return "perintah ini dijalankan oleh agen (penanda agen ada di proses induknya)"
     if chain != "ok":
-        return "asal perintah ini tidak bisa diperiksa (proses induk tidak terbaca)"
+        return "asal perintah ini tidak bisa diperiksa (data proses ini tidak terbaca)"
     return None
 
 

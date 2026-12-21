@@ -214,6 +214,15 @@ class PinAlreadySet(PinError):
                          "agentloadout set-pin --reset")
 
 
+class PinWriteFailed(PinError):
+    """The first PIN could not be linked into place, for another reason than an existing PIN (a file
+    system without hard links, a read-only or full disk). Nothing was written."""
+    def __init__(self, err: OSError):
+        super().__init__("PIN tidak bisa disimpan di folder data Agent Loadout "
+                         f"({err.strerror or type(err).__name__}). Buat PIN di terminal Anda sendiri: "
+                         "agentloadout set-pin")
+
+
 def create_first(new: str, before=None, by: str = "web-wizard") -> int:
     """First PIN only (the web wizard): refuses when any PIN record exists, without counting a wrong PIN
     (set_pin(new, None) would, and five calls would lock the owner out). The record is written and synced
@@ -241,10 +250,23 @@ def create_first(new: str, before=None, by: str = "web-wizard") -> int:
                 os.link(tmp, final)
             except FileExistsError:
                 raise PinAlreadySet() from None
+            except OSError as e:  # no hard links on this file system, read-only, full, ...: say so, not a 500
+                raise PinWriteFailed(e) from None
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
+        _sync_dir(final.parent)
         return gen
+
+
+def _sync_dir(folder: Path):
+    """Make the new directory entry durable (best effort: some systems cannot open a folder)."""
+    with contextlib.suppress(OSError):
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def reset_pin(new: str, by: str = "cli-reset") -> int:

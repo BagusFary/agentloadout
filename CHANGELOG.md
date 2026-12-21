@@ -66,14 +66,18 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   `pin-code` next to `set-pin` for the first PIN. A test keeps the README install URLs on the package version.
 - `pin-code`, the code at the end of `setup`, `set-pin` and `set-password` now also refuse on Linux when a
   parent process carries an agent marker, so clearing the markers with `env -u … script -qc …` inside an
-  agent no longer works; when the parent chain cannot be read they refuse (fail closed). This makes it
-  harder, it does not prevent it: a command started detached from the agent (`setsid -f`, a new terminal
-  window) with a clean environment still passes. macOS and Windows check the command's own environment only,
+  agent no longer works; when the command's own process cannot be read they refuse (fail closed), while a
+  parent that cannot be read (another user such as `sshd`, or a non-dumpable process) is not checked. This
+  makes it harder, it does not prevent it: a command started detached from the agent (`setsid -f`, a new
+  terminal window) with a clean environment, or under a parent made unreadable with
+  `prctl(PR_SET_DUMPABLE, 0)`, still passes. macOS and Windows check the command's own environment only,
   as before. The code lines in `pin-code`, `setup` and `install.sh` now say "Jangan berikan kode ini ke agen
   AI atau tempel ke chat.", and the MCP server instructions and the guide skill tell agents never to ask for
   the terminal code or the PIN in chat.
 - The first PIN from the web wizard is written to a private temporary file and then hard-linked to its name,
-  so it is never half-written and still only one of two requests at once creates it.
+  so it is never half-written and still only one of two requests at once creates it. When the link fails for
+  another reason (a file system without hard links, a read-only or full disk) the wizard says so and points
+  to `agentloadout set-pin` instead of answering with a bare server error; the folder is synced after the link.
 - Without a GitHub token, "update the catalog" (MCP server, web, `agentloadout refresh`, routine) now downloads
   the snapshot instead of running the collector, so the anonymous 60 requests/hour no longer turn items back
   into "belum diperiksa". The collector stays the fallback for an empty catalog and runs as before with a token
