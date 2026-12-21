@@ -192,7 +192,7 @@ function card(it) {
   const risks = (it.risks || []).filter((r) => r.level !== "info").slice(0, 2)
     .map((r) => `<span class="tag"><span class="dot ${r.level}"></span>${esc(r.label)}</span>`).join("");
   // checked: 0 = not examined (GitHub API quota ran out); NULL (older catalogs) counts as examined
-  const unchecked = it.checked === 0 ? '<span class="state wait" title="Detail repo (README, daftar skill, cara pasang) belum diambil karena kuota API GitHub habis. Dilengkapi di pembaruan berikutnya; token GitHub mempercepatnya.">Belum diperiksa</span>' : "";
+  const unchecked = it.checked === 0 ? '<span class="state wait" title="Detail repo (README, daftar skill, cara pasang) belum lengkap diambil dari GitHub. Dilengkapi di pembaruan berikutnya; token GitHub mempercepatnya.">Belum diperiksa</span>' : "";
   return `<article class="card" data-id="${esc(it.id)}">
     <div class="meta"><span class="dot ${it.kind}"></span><span class="kindtxt">${KIND_LABEL[it.kind]}</span><span>·</span><span class="owner">${esc(it.full_name.split("/")[0])} · ${esc(it.category)}</span>${stateBadge(it)}${unchecked}</div>
     <button class="ask" type="button" data-explain aria-label="Salin penjelasan untuk agen: ${esc(it.name)}" data-tip="Salin penjelasan untuk agen">${ICON.copy}</button>
@@ -578,7 +578,7 @@ function showStatus(j) {
   else if (!running && p.stale) msgs.push(["bad", esc(p.label)]);
   if (!running && !j.items) msgs.push(["warn", "Belum ada data katalog. Data diambil saat agen pertama kali memakainya, atau klik <b>Perbarui sekarang</b>."]);
   const warns = [];
-  if (j.unchecked) warns.push(`${j.unchecked} item belum diperiksa (kuota API GitHub habis)`);
+  if (j.unchecked) warns.push(`${j.unchecked} item belum diperiksa (detailnya belum lengkap diambil dari GitHub)`);
   if (j.summary && (j.summary.quota_exhausted || []).length) warns.push(`kuota API GitHub habis saat pembaruan terakhir`);
   if (!j.token_active) warns.push("tanpa token GitHub (batas 60 request/jam)");
   if (warns.length) msgs.push(["warn", warns.join(" · ") + ` <button class="pill" data-open-settings>Pasang token</button>`]);

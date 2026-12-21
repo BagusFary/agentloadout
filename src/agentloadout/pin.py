@@ -240,21 +240,22 @@ def create_first(new: str, before=None, by: str = "web-wizard") -> int:
         gen = _fresh_gen()
         text = json.dumps(_record(new, by, gen, None))
         final = pin_file()
-        fd, tmp = tempfile.mkstemp(dir=final.parent, prefix=".approval_pin.", suffix=".tmp")  # mode 0600
-        try:
+        tmp = None
+        try:  # read-only or full disk, no hard links on this file system, ...: a clear message, not a 500
+            fd, tmp = tempfile.mkstemp(dir=final.parent, prefix=".approval_pin.", suffix=".tmp")  # mode 0600
             with os.fdopen(fd, "w") as fh:
                 fh.write(text)
                 fh.flush()
                 os.fsync(fh.fileno())
-            try:
-                os.link(tmp, final)
-            except FileExistsError:
-                raise PinAlreadySet() from None
-            except OSError as e:  # no hard links on this file system, read-only, full, ...: say so, not a 500
-                raise PinWriteFailed(e) from None
+            os.link(tmp, final)
+        except FileExistsError:
+            raise PinAlreadySet() from None
+        except OSError as e:
+            raise PinWriteFailed(e) from None
         finally:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
+            if tmp:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
         _sync_dir(final.parent)
         return gen
 

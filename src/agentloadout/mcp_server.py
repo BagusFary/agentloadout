@@ -51,7 +51,7 @@ def _row(r, full=False) -> dict:
     out["risks"] = [x["label"] for x in out.get("risks") or []]
     out["checked"] = d.get("checked") != 0
     if not out["checked"]:
-        out["note"] = "belum diperiksa: kuota API GitHub habis saat mengambil detail (README/skill/config instal)"
+        out["note"] = "belum diperiksa: detail (README/skill/config instal) belum lengkap diambil dari GitHub"
     if full and out.get("skills"):
         out["skills"] = [{"path": s["path"], "name": s.get("name"), "description": (s.get("description") or "")[:200]} for s in out["skills"][:60]]
     return out
@@ -85,7 +85,7 @@ def maybe_refresh() -> str:
         return "katalog sedang diperbarui di latar belakang" + (" (belum ada data, coba lagi beberapa menit)" if age is None else "")
     note = f"katalog diperbarui {age:.0f} jam lalu"
     if unchecked:
-        note += (f"; {unchecked} item belum diperiksa (kuota API GitHub habis) — dilengkapi otomatis "
+        note += (f"; {unchecked} item belum diperiksa (detailnya belum lengkap diambil dari GitHub) — dilengkapi otomatis "
                  "pada pembaruan berikutnya; token GitHub mempercepatnya (pengguna memasangnya di Pengaturan web atau "
                  "`agentloadout set-token`; jangan pernah meminta token di chat)")
     return note

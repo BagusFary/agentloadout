@@ -278,7 +278,8 @@ def _new_code() -> tuple[str, str]:
 def _print_code(code: str, until: str, port: int):
     print(f"Kode penyiapan PIN: {code}")
     print(f"  Berlaku sampai {until} (30 menit), sekali pakai. Kode sebelumnya tidak berlaku lagi.")
-    print(f"  Masukkan di http://127.0.0.1:{port} pada browser komputer ini.")
+    print(f"  Jalankan dulu: agentloadout ui (biarkan terbuka), lalu buka http://127.0.0.1:{port}\n"
+          "  di browser komputer ini dan masukkan kodenya.")
     print("  Kode ini hanya untuk Anda. Jangan berikan kode ini ke agen AI atau tempel ke chat.")
 
 
@@ -292,12 +293,12 @@ def _first_pin_hint():
         except pin.PinAlreadySet:
             print("  2. PIN persetujuan sudah ada.")
             return
-        print("  2. Buat PIN persetujuan (Anda, bukan agen) di browser komputer ini.\n"
-              "     Web belum berjalan? Jalankan: agentloadout ui")
+        print("  2. Buat PIN persetujuan (Anda, bukan agen) di browser komputer ini.")
         _print_code(code, until, port)
     elif peerproc.supported():
         print(f"  2. Buat PIN persetujuan (Anda, bukan agen) di http://127.0.0.1:{port}.\n"
-              "     Buat kodenya di terminal yang Anda buka sendiri: agentloadout pin-code   (atau: agentloadout set-pin)\n"
+              "     Di terminal yang Anda buka sendiri: jalankan dulu agentloadout ui (biarkan terbuka),\n"
+              "     lalu buat kodenya: agentloadout pin-code   (atau langsung: agentloadout set-pin)\n"
               "     Kode ini hanya untuk Anda. Jangan berikan kode ini ke agen AI atau tempel ke chat.")
     else:
         print("  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):\n"

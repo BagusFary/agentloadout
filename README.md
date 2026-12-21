@@ -40,8 +40,9 @@ Then:
 2. **Restart your harness** so it starts the MCP server: Claude Code, Codex, Gemini CLI and OpenCode:
    start a new session; Cursor: reload the window. OpenBot: see [OpenBot](#openbot).
 3. **Create the approval PIN, once. You do this, not the agent.** Every install or removal plan needs it.
-   - **Linux: in the web page.** Run `agentloadout ui` in your own terminal and open the address it shows
-     (usually `http://127.0.0.1:8787`; the installer prints it too) in a browser on this computer. The page
+   - **Linux: in the web page.** First run `agentloadout ui` in your own terminal and keep it open (the
+     installer does not start it), then open the address it shows (usually `http://127.0.0.1:8787`; the
+     installer prints it too) in a browser on this computer. The page
      asks for the one-time code (below), then the PIN (at least 8 digits; longer is safer, see *Limits*),
      then an optional GitHub token.
    - **macOS and Windows: in your own terminal:** `agentloadout set-pin`. (It works on Linux too.)

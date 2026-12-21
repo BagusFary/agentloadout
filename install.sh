@@ -265,7 +265,8 @@ print_summary() {
     say "  2. PIN persetujuan sudah ada."
   elif [ "$(uname -s)" = Linux ]; then
     # The one-time code goes straight to this terminal (pin-code refuses a pipe, file or agent): never to $LOG.
-    say "  2. Buat PIN persetujuan di browser komputer ini:"
+    say "  2. Buat PIN persetujuan di browser komputer ini."
+    say "       Jalankan dulu: agentloadout ui (biarkan terbuka), lalu buka alamat ini:"
     say "       Alamat : http://127.0.0.1:$_port"
     if [ -t 1 ]; then  # pin-code writes the code itself, straight to the terminal (never captured)
       printf '       Kode   : '
@@ -278,7 +279,7 @@ print_summary() {
       say "       Buat kode di terminal Anda: agentloadout pin-code"
     fi
     say "       Kode ini hanya untuk Anda. Jangan berikan kode ini ke agen AI atau tempel ke chat."
-    say "     Kode habis? Jalankan: agentloadout pin-code   Web mati? Jalankan: agentloadout ui"
+    say "     Kode habis? Jalankan: agentloadout pin-code"
   else
     say "  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):"
     say "       agentloadout set-pin"

@@ -393,7 +393,7 @@ def test_pin_code_prints_only_to_a_human_terminal(sb):
     assert rc == 0 and "Kode penyiapan PIN: " in out, out
     shown = out.split("Kode penyiapan PIN: ")[1][:9].replace(" ", "")
     assert shown.isdigit() and shown not in code_file(sb).read_text()
-    assert f"http://127.0.0.1:{sb.port}" in out and "Berlaku sampai " in out
+    assert f"http://127.0.0.1:{sb.port}" in out and "Berlaku sampai " in out and "agentloadout ui (biarkan terbuka)" in out
     assert "Jangan berikan kode ini ke agen AI atau tempel ke chat." in out
     sb.set_pin(PIN)
     rc, out = sb.pty("pin-code")
@@ -435,6 +435,11 @@ def test_code_lines_warn_against_chat_and_agents():
     root = Path(__file__).resolve().parents[1]
     warn = "Jangan berikan kode ini ke agen AI atau tempel ke chat."
     assert warn in (root / "src/agentloadout/cli.py").read_text() and warn in (root / "install.sh").read_text()
+    # QA Q-B: nothing starts the web for the user, so the address comes with "start it first", never "web down?"
+    start = "Jalankan dulu: agentloadout ui (biarkan terbuka)"
+    for f in ("src/agentloadout/cli.py", "install.sh"):
+        text = (root / f).read_text()
+        assert start in text and "Web mati?" not in text and "Web belum berjalan?" not in text
     from agentloadout import mcp_server
     assert "Never ask the user in chat for the one-time code" in mcp_server.INSTRUCTIONS
     skill = (root / "src/agentloadout/skill/agentloadout/SKILL.md").read_text()
@@ -449,12 +454,20 @@ def test_create_first_leaves_no_temp_file(sb):
 
 
 
-def test_a_failed_link_is_a_clear_message_not_a_500(sb):
-    """S3 (review seq 1392): a file system without hard links (or a read-only/full disk) is not a 500."""
+FAIL_LINK = ("import errno, os\n"
+             "def _no_link(*a, **k): raise OSError(errno.EPERM, 'Operation not permitted')\n"
+             "os.link = _no_link")
+# a full disk while the temporary file is synced: only pin.py's view of `os` changes
+FAIL_SYNC = ("import errno, os, types\nfrom agentloadout import pin\n"
+             "def _full(*a, **k): raise OSError(errno.ENOSPC, 'No space left on device')\n"
+             "pin.os = types.SimpleNamespace(**{**vars(os), 'fsync': _full})")
+
+
+@pytest.mark.parametrize("fail", [FAIL_LINK, FAIL_SYNC], ids=["link", "fsync"])
+def test_a_failed_write_is_a_clear_message_not_a_500(sb, fail):
+    """S3 (review seq 1392) + Adit S1: no hard links, a read-only or a full disk is a 507, not a 500."""
     sb.catalog()
-    ui = sb.ui(boot=OK_BOOT + "\nimport errno, os\n"
-                    "def _no_link(*a, **k): raise OSError(errno.EPERM, 'Operation not permitted')\n"
-                    "os.link = _no_link")
+    ui = sb.ui(boot=OK_BOOT + "\n" + fail)
     r = pin_step(ui, open_session(sb, ui))
     assert r["status"] == 507 and r["json"]["reason"] == "pin_write", r
     assert "agentloadout set-pin" in r["json"]["error"] and PIN not in r["text"]
@@ -468,6 +481,8 @@ def test_setup_js_review_details():
     js = (Path(__file__).resolve().parents[1] / "src/agentloadout/web/static/setup.js").read_text()
     assert "S.min = Number(r.data.pin_min)" in js and "S.max = Number(r.data.pin_max)" in js
     assert '(why === "rate" || why === "pin_write") && r.data.error) { setAlert(A.text(r.data.error))' in js
+    blocked = js[js.index('if (reason === "unsupported")'):]
+    assert blocked.count('href="/katalog">Buka katalog') == 2 and 'href="/">Buka katalog' not in blocked
 
 # ------------------------------------------------------------------ the wizard page (frontend)
 def test_root_serves_the_wizard_only_on_first_local_run(sb, wiz):
@@ -476,6 +491,9 @@ def test_root_serves_the_wizard_only_on_first_local_run(sb, wiz):
     moved = wiz.request("GET", "/", host=f"localhost:{wiz.port}")
     assert moved["status"] == 303 and moved["headers"]["location"] == f"http://127.0.0.1:{wiz.port}/"
     assert 'src="/setup.js"' in wiz.request("GET", "/setup")["text"]
+    # S2: "Buka katalog" of the blocked screens goes to /katalog, which is the catalog even before a PIN exists
+    cat = wiz.request("GET", "/katalog")
+    assert cat["status"] == 200 and 'src="app.js"' in cat["text"] and "setup.js" not in cat["text"]
     for name in ("setup.js", "setup.css"):
         assert wiz.request("GET", f"/{name}")["status"] == 200
     sb.set_pin("13572468")

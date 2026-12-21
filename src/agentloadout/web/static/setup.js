@@ -360,7 +360,7 @@ function blocked(reason) {
       <h2 id="wz-h" tabindex="-1">Penyiapan tidak tersedia di sini</h2>
       <p class="lead">Penyiapan lewat browser belum tersedia di sistem ini. Buat PIN di terminal komputer ini:</p>
       ${cmd("agentloadout set-pin")}
-      <div class="actions one"><a class="btn plain" href="/">Buka katalog</a></div>`, "#wz-h");
+      <div class="actions one"><a class="btn plain" href="/katalog">Buka katalog</a></div>`, "#wz-h");
   }
   // an agent or unknown requester, and any other reason: fixed text, never the server's message
   show("Tidak tersedia", `${brand}
@@ -369,7 +369,7 @@ function blocked(reason) {
     <p class="lead">Halaman ini dibuka oleh program yang tidak bisa dipastikan sebagai browser Anda, misalnya browser di dalam aplikasi agen AI. Buka alamat ini di browser biasa Anda, atau buat PIN di terminal komputer ini:</p>
     ${cmd("agentloadout set-pin")}
     <p class="foot">Bila layar ini tetap muncul, buka browser dari menu komputer, bukan dari tautan di aplikasi agen. Agen tidak boleh menjalankan perintah ini untuk Anda.</p>
-    <div class="actions one"><a class="btn plain" href="/">Buka katalog</a></div>`, "#wz-h");
+    <div class="actions one"><a class="btn plain" href="/katalog">Buka katalog</a></div>`, "#wz-h");
 }
 
 // ---- start ---------------------------------------------------------------------------------------------

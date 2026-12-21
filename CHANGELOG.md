@@ -20,7 +20,8 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 - First-PIN web wizard, page (`/setup`, and `/` on the first local run): four steps (Kode, Buat PIN, Token
   GitHub optional with Lewati, Selesai) with every error, lock and expiry state, plus "not available" screens
   for network access, an existing PIN and a refused requester. `http://localhost:<port>/` is sent to
-  `127.0.0.1` while no PIN exists; once a PIN exists `/` is the catalog again. The code, PIN and token are
+  `127.0.0.1` while no PIN exists; once a PIN exists `/` is the catalog again. `/katalog` is always the
+  catalog, so "Buka katalog" on the "not available" screens no longer loops back to the wizard. The code, PIN and token are
   never kept in the address, browser storage or page text, the PIN has no "show" button and the saved token
   is not shown back. Light and dark theme, 390 px phones, keyboard and screen-reader labels.
 - `agentloadout pin-code`: prints a new one-time code for the wizard, only to a terminal (not to a pipe, file
@@ -75,9 +76,10 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   AI atau tempel ke chat.", and the MCP server instructions and the guide skill tell agents never to ask for
   the terminal code or the PIN in chat.
 - The first PIN from the web wizard is written to a private temporary file and then hard-linked to its name,
-  so it is never half-written and still only one of two requests at once creates it. When the link fails for
-  another reason (a file system without hard links, a read-only or full disk) the wizard says so and points
-  to `agentloadout set-pin` instead of answering with a bare server error; the folder is synced after the link.
+  so it is never half-written and still only one of two requests at once creates it. When writing or linking
+  fails for another reason (a file system without hard links, a read-only or full disk) the wizard says so and
+  points to `agentloadout set-pin` instead of answering with a bare server error; the folder is synced after
+  the link.
 - Without a GitHub token, "update the catalog" (MCP server, web, `agentloadout refresh`, routine) now downloads
   the snapshot instead of running the collector, so the anonymous 60 requests/hour no longer turn items back
   into "belum diperiksa". The collector stays the fallback for an empty catalog and runs as before with a token
@@ -87,6 +89,10 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 - Collector: a repository whose details could not be fetched is kept as "belum diperiksa" (completed by the
   next run) instead of being dropped; in CI (`AGENTLOADOUT_REUSE_UNCHANGED=1`) unchanged repositories are
   reused even with a token.
+- The installer, `setup` and `pin-code` say to start the web first (`agentloadout ui`, keep it open) before
+  opening the address for the one-time code; nothing starts it for the user.
+- "N item belum diperiksa" in the MCP note and the web no longer blames an exhausted GitHub API quota (items
+  from the snapshot can be unchecked without it).
 
 ## [0.6.0] - 2026-11-17
 

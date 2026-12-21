@@ -596,6 +596,8 @@ class Handler(BaseHTTPRequestHandler):
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
         if path == "/setup":  # the wizard page itself; /api/setup/* decides whether it may be used
             rel = "setup.html"
+        elif path == "/katalog":  # the catalog itself, never the wizard (link of the blocked wizard screens)
+            rel = "index.html"
         elif rel == "index.html" and self.scope() == "local" and peerproc.supported() and not pin.is_set():
             port = self.server.server_address[1]
             if (self.headers.get("Host") or "").strip().lower() != f"127.0.0.1:{port}":
