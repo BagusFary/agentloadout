@@ -9,6 +9,7 @@
   agentloadout upgrade [--check] [--to vX.Y.Z] [--yes] [--pre]   upgrade Agent Loadout itself (uv tool installs)
   agentloadout ui [--on-demand] [--port N]         local web catalog (http://127.0.0.1:8787)
   agentloadout plans | approve <id> | reject <id>  review install plans made by agents
+  agentloadout doctor [--online]                   check the installation; one fix per problem (read-only)
   agentloadout refresh | backup | restore [file] | check-updates | where | harnesses
   agentloadout mcp                                 MCP server over stdio (harnesses run this)
 
@@ -540,6 +541,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reject", help="reject a plan")
     p.add_argument("plan_id")
     p.add_argument("--yes", "-y", action="store_true", help=argparse.SUPPRESS)
+    p = sub.add_parser("doctor", help="check the installation and show one fix per problem (changes nothing)")
+    p.add_argument("--online", action="store_true", help="also contact GitHub (token and connection)")
     sub.add_parser("harnesses", help="show detected harnesses")
     sub.add_parser("refresh", help="back up and fetch the catalog now")
     sub.add_parser("mcp", help="run the MCP server over stdio")
@@ -593,6 +596,9 @@ def _dispatch(a, ap) -> int:
         return 2
     if a.cmd == "set-token":
         return cmd_set_token(a)
+    if a.cmd == "doctor":
+        from . import doctor
+        return doctor.main(online=a.online)
     if a.cmd == "set-password":
         return cmd_set_password(a)
     if a.cmd == "ui":

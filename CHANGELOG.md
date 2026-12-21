@@ -6,6 +6,9 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 
 ## [Unreleased]
 
+### Added
+- `agentloadout doctor [--online]`: checks uv, every detected harness (MCP server registered with the current path), the guide skill, the approval PIN, the GitHub token (only whether it exists and its source, never the value), catalog age (old after 7 days) and the web port, with one `Perbaiki:` line per problem. Read-only (creates no file), offline by default, ASCII output, no color with `NO_COLOR`; exit 1 only when a check fails (a missing PIN is a warning).
+
 ## [0.6.0] - 2026-11-17
 
 Includes the Windows upgrade fixes prepared as 0.5.1 (never tagged on their own) and the

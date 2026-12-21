@@ -108,17 +108,25 @@ def _read() -> dict | None:
         return None
     try:
         rec = json.loads(f.read_text())
-        ok = (isinstance(rec, dict) and rec.get("algo") == "scrypt"
-              and re.fullmatch(r"[0-9a-f]{32}", rec.get("salt", "")) and re.fullmatch(r"[0-9a-f]{64}", rec.get("hash", ""))
-              and all(isinstance(rec.get(k), int) and rec[k] > 0 for k in ("n", "r", "p"))
-              and isinstance(rec.get("fails", 0), int) and rec.get("fails", 0) >= 0
-              and isinstance(rec.get("locked_until", 0), (int, float))
-              and isinstance(rec.get("gen", 0), int))
+        ok = record_ok(rec)
     except (OSError, ValueError):
         ok = False
     if not ok:
         raise PinRecordInvalid()
     return rec
+
+
+def record_ok(rec) -> bool:
+    """True when a parsed PIN record is usable (also used read-only by `agentloadout doctor`)."""
+    try:
+        return bool(isinstance(rec, dict) and rec.get("algo") == "scrypt"
+                    and re.fullmatch(r"[0-9a-f]{32}", rec.get("salt", "")) and re.fullmatch(r"[0-9a-f]{64}", rec.get("hash", ""))
+                    and all(isinstance(rec.get(k), int) and rec[k] > 0 for k in ("n", "r", "p"))
+                    and isinstance(rec.get("fails", 0), int) and rec.get("fails", 0) >= 0
+                    and isinstance(rec.get("locked_until", 0), (int, float))
+                    and isinstance(rec.get("gen", 0), int))
+    except TypeError:  # e.g. a salt that is not a string: unusable, not a crash
+        return False
 
 
 def _matches(rec: dict, pin: str) -> bool:
