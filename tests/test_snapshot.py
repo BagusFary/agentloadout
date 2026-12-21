@@ -10,9 +10,11 @@ import http.server
 import inspect
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 import types
@@ -21,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from agentloadout import snapshot as S
+from conftest import free_port
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "catalog.yml"
@@ -174,8 +177,12 @@ def test_download_checks_sha256(served):
     data.write_bytes(bytes(blob))
     with pytest.raises(S.SnapshotError, match="checksum"):
         S.download(url)
+    data.unlink()  # manifest there, data file gone: a broken release, not "nothing published yet"
+    with pytest.raises(S.SnapshotError, match="404") as e:
+        S.download(url)
+    assert not isinstance(e.value, S.SnapshotMissing)
     (root / "catalog-latest" / S.MANIFEST_NAME).unlink()
-    with pytest.raises(S.SnapshotError, match="404"):
+    with pytest.raises(S.SnapshotMissing, match="404"):
         S.download(url)
 
 
@@ -458,4 +465,31 @@ def test_workflow_publishes_nothing_without_the_variable():
     assert "--prerelease" in pub and "--latest=false" in pub and "tail -n +5" in pub
     assert 'upload catalog-latest "$data"\n' in pub  # S2: the data file is never replaced (no --clobber)
     assert "FORCE: ${{ inputs.force }}" in jobs["collect"] and "set -- --force" in jobs["collect"]
+    assert "|| echo" not in jobs["collect"]  # N2: a failed pull is not quietly a first run
     assert "AGENTLOADOUT_REUSE_UNCHANGED: \"1\"" in jobs["collect"] and "--allow-stale" in jobs["collect"]
+
+
+def _pull_step() -> str:
+    """The workflow's pull step as a shell script, with `uv run --no-dev python` -> this Python."""
+    block = WORKFLOW.read_text().split("- name: Start from the last published snapshot", 1)[1].split("\n      - ", 1)[0]
+    body = textwrap.dedent(block.split("run: |\n", 1)[1])
+    return body.replace("uv run --no-dev python", shlex.quote(sys.executable))
+
+
+@pytest.mark.parametrize("case, force, rc, says", [
+    ("missing", "", 0, "::notice::No snapshot published yet"),  # 404: a real first run, gates skipped later
+    ("broken", "", 1, "::error::Last snapshot could not be read"),  # N2: never treated as a first run
+    ("down", "", 1, "::error::"),
+    ("broken", "true", 0, "::warning::force: last snapshot unusable"),
+])
+def test_ci_pull_only_a_404_counts_as_first_run(served, tmp_path, case, force, rc, says):
+    root, url = served
+    if case == "broken":
+        (root / "catalog-latest").mkdir()
+        (root / "catalog-latest" / S.MANIFEST_NAME).write_text("{not json")
+    if case == "down":
+        url = f"http://127.0.0.1:{free_port()}/catalog-latest/{S.MANIFEST_NAME}"
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONPATH": str(ROOT / "src"),
+           "AGENTLOADOUT_HOME": str(tmp_path / "data"), "MANIFEST_URL": url, "FORCE": force}
+    r = subprocess.run(["bash", "-e", "-c", _pull_step()], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == rc and says in r.stdout, (r.returncode, r.stdout, r.stderr)

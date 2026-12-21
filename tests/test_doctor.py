@@ -141,6 +141,20 @@ def test_token_never_shown(sb):
     assert "OK          GitHub          terhubung, sisa kuota 4999/5000 per jam" in out
 
 
+def test_uv_outside_path_is_a_new_terminal_away(tmp_path, monkeypatch):
+    from agentloadout import doctor as D
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    r = D.check_uv()
+    assert r["status"] == D.FAIL and "install lagi" not in str(r)
+    uv = tmp_path / ".local" / "bin" / "uv"
+    uv.parent.mkdir(parents=True)
+    uv.write_text("#!/bin/sh\n")
+    uv.chmod(0o755)
+    r = D.check_uv()  # Q1: the official installer put it there; only this terminal does not know it yet
+    assert r["status"] == D.WARN and "~/.local/bin/uv" in str(r) and "buka terminal baru" in str(r)
+
+
 def test_offline_by_default(sb):
     rc, out, _ = doctor(sb, extra_env={"AGENTLOADOUT_GITHUB_API": "http://127.0.0.1:9"})
     assert "GitHub " not in out.replace("Token GitHub", "")

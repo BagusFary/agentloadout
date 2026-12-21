@@ -66,7 +66,13 @@ def _port(cfg: dict) -> int:
 def check_uv() -> dict:
     uv = shutil.which("uv")
     if not uv:
-        return _line(FAIL, "uv", "uv tidak ditemukan di PATH", "jalankan perintah install lagi, lalu buka terminal baru")
+        # the official installer puts uv in ~/.local/bin, which a shell opened before it does not know yet
+        local = Path.home() / ".local" / "bin" / ("uv.exe" if os.name == "nt" else "uv")
+        if local.is_file():
+            return _line(WARN, "uv", f"uv ada di {_tilde(local)}, tapi terminal ini belum mengenalnya",
+                         "buka terminal baru")
+        return _line(FAIL, "uv", "uv tidak ditemukan di PATH",
+                     "pasang uv dengan perintah install Agent Loadout, lalu buka terminal baru")
     try:
         out = subprocess.run([uv, "--version"], capture_output=True, text=True, timeout=5).stdout.split()
         ver = out[1] if len(out) > 1 else "?"

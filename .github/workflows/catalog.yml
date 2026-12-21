@@ -40,10 +40,22 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
         with:
           enable-cache: false
+      # only a 404 (nothing published yet) counts as a first run without a base; any other failure
+      # (network, GitHub down, broken manifest) stops the job, unless a manual run sets force
       - name: Start from the last published snapshot (star history, unchanged repos)
+        env:
+          FORCE: ${{ inputs.force }}
         run: |
-          uv run --no-dev python -m agentloadout.snapshot pull --allow-stale --url "$MANIFEST_URL" \
-            || echo "::notice::No usable snapshot yet; collecting from zero"
+          rc=0
+          uv run --no-dev python -m agentloadout.snapshot pull --allow-stale --url "$MANIFEST_URL" || rc=$?
+          if [ "$rc" = 3 ]; then
+            echo "::notice::No snapshot published yet; collecting from zero"
+          elif [ "$rc" != 0 ] && [ "$FORCE" = "true" ]; then
+            echo "::warning::force: last snapshot unusable (exit $rc); collecting from zero"
+          elif [ "$rc" != 0 ]; then
+            echo "::error::Last snapshot could not be read (exit $rc); not publishing over it"
+            exit "$rc"
+          fi
       - name: Collect from GitHub
         env:
           GITHUB_TOKEN: ${{ secrets.CATALOG_TOKEN || secrets.GITHUB_TOKEN }}

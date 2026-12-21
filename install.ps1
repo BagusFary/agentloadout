@@ -91,8 +91,9 @@ function Invoke-AgentLoadoutInstaller {
         return ($LASTEXITCODE -eq 0)
     }
     function Test-PurgeSafe([string]$P) {
-        # never trust the data path: absolute with a drive (or UNC), no "..", not a drive root, the user
-        # folder or above it, and holding our own files
+        # never trust the data path: absolute with a drive (or UNC), no "..", no junction or symlink in it
+        # (GetFullPath does not follow them, Remove-Item would empty their target), not a drive root, the
+        # user folder or above it, and holding our catalog.db
         if (-not $P -or -not ($P -match '^([A-Za-z]:[\\/]|\\\\)')) { return $false }
         if (($P -split '[\\/]') -contains '..') { return $false }
         try { $full = [System.IO.Path]::GetFullPath($P).TrimEnd('\', '/') } catch { return $false }
@@ -100,10 +101,13 @@ function Invoke-AgentLoadoutInstaller {
         if (-not $full -or ($full -ieq $root)) { return $false }
         $me = [System.IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\', '/')
         if (($full -ieq $me) -or $me.StartsWith($full + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
-        foreach ($m in @('catalog.db', 'approval_pin.json', 'config.toml')) {
-            if (Test-Path -LiteralPath (Join-Path $full $m) -PathType Leaf) { return $true }
+        $dir = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+        if (-not $dir -or -not $dir.PSIsContainer) { return $false }
+        for ($d = $dir; $d; $d = $d.Parent) {
+            if ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { return $false }
         }
-        return $false
+        # config.toml alone is too common to prove the folder is ours
+        return (Test-Path -LiteralPath (Join-Path $full 'catalog.db') -PathType Leaf)
     }
     function Get-InstalledVersion([string]$Exe) {
         if (-not (Test-Path -LiteralPath $Exe)) { return $null }
@@ -146,10 +150,6 @@ function Invoke-AgentLoadoutInstaller {
                 if ($bin) { $al = Join-Path $bin 'agentloadout.exe' }
             }
             $openbot = $false
-            if ($al -and (Test-Path -LiteralPath $al)) {
-                $w = (& $al where 2>$null) | Where-Object { $_ -match '^data\s*:\s*(.+)$' } | Select-Object -First 1
-                if ($w -match '^data\s*:\s*(.+)$') { $data = $Matches[1].Trim() }
-            }
             if ($purge -and -not (Test-PurgeSafe $data)) {  # checked before anything is removed
                 Stop-Install "folder data tidak aman untuk dihapus atau bukan folder data Agent Loadout: $data" 'hapus foldernya sendiri bila memang tidak dipakai lagi, atau jalankan tanpa --purge.'
             }
@@ -269,8 +269,11 @@ function Invoke-AgentLoadoutInstaller {
             $catNote = 'Katalog siap pakai belum bisa diunduh atau tidak lolos pemeriksaan, jadi tidak dipakai. Jalankan lagi nanti; bila terus terjadi, katalog diambil langsung dari GitHub saat pertama dipakai.'
         }
 
+        # this window may not know uv's folder yet (fresh uv): doctor gets it on PATH, like a new window
         $env:NO_COLOR = '1'
-        $doc = Invoke-Logged $al @('doctor')
+        $oldPath = $env:Path
+        $env:Path = (Split-Path -Parent $uv) + ';' + $env:Path
+        try { $doc = Invoke-Logged $al @('doctor') } finally { $env:Path = $oldPath }
         if ($color) { Remove-Item Env:\NO_COLOR -ErrorAction SilentlyContinue }
 
         # ------------------------------------------------------------------ summary

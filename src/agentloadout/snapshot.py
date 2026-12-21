@@ -94,6 +94,10 @@ class SnapshotError(Exception):
     """The snapshot cannot be used (offline, missing, damaged, invalid or too old). Message in Indonesian."""
 
 
+class SnapshotMissing(SnapshotError):
+    """The server answered 404: nothing published yet (a first CI run), not a broken download."""
+
+
 # --------------------------------------------------------------------------- validation
 def _str(v, name, limit, required=False):
     if v is None and not required:
@@ -344,7 +348,9 @@ def fetch(url: str, limit: int) -> bytes:
                 raise SnapshotError(f"file terlalu besar ({int(size)} byte)")
             body = r.read(limit + 1)
     except urllib.error.HTTPError as e:
-        raise SnapshotError(f"server menjawab {e.code}" + (" (belum ada snapshot)" if e.code == 404 else "")) from None
+        if e.code == 404:
+            raise SnapshotMissing("server menjawab 404 (belum ada snapshot)") from None
+        raise SnapshotError(f"server menjawab {e.code}") from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         reason = getattr(e, "reason", None) or e
         raise SnapshotError(f"tidak bisa mengunduh snapshot ({type(reason).__name__})") from None
@@ -362,7 +368,10 @@ def download(url: str, max_age_days: float | None = MAX_AGE_DAYS, known_sha: str
         raise SnapshotError("manifest bukan JSON yang valid") from None
     if known_sha and manifest["sha256"] == known_sha:
         return manifest, None
-    blob = fetch(urllib.parse.urljoin(url, manifest["file"]), min(manifest["bytes"], MAX_GZ))
+    try:
+        blob = fetch(urllib.parse.urljoin(url, manifest["file"]), min(manifest["bytes"], MAX_GZ))
+    except SnapshotMissing:  # the manifest exists, so a missing data file is a broken release
+        raise SnapshotError("file snapshot dari manifest tidak ada di server (404)") from None
     if len(blob) != manifest["bytes"] or hashlib.sha256(blob).hexdigest() != manifest["sha256"]:
         raise SnapshotError("checksum snapshot tidak cocok (file tidak utuh)")
     snap = parse(blob, max_age_days)
@@ -535,6 +544,9 @@ def main(argv=None) -> int:
         return 0
     try:
         update(a.url, None if a.allow_stale else MAX_AGE_DAYS)
+    except SnapshotMissing as err:  # CI: only this one means "first run, no base" (exit 3)
+        print(f"snapshot tidak dipakai: {err}", file=sys.stderr)
+        return 3
     except SnapshotError as err:
         print(f"snapshot tidak dipakai: {err}", file=sys.stderr)
         return 1

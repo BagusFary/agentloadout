@@ -14,6 +14,11 @@ Urutan prioritas (disepakati 13 Nov 2026):
 
 Catatan: web hanya hidup selama laptop HomeLab Soulmate menyala.
 
+## Installer 1 perintah: sisa QA (21 Des 2026)
+
+- [ ] Q3: tiap pasang ulang menambah cadangan mcp.json dan skill di `config-backups` walau isinya tidak berubah (2x pasang ulang = 6 file). Lewati cadangan bila isi sama, atau batasi jumlahnya.
+- [ ] Q4: doctor di akhir installer memeriksa port web default 8787. Di komputer yang sudah menjalankan Agent Loadout lain (mis. instance pribadi) doctor mengetuk web itu dan melaporkan "dipakai Agent Loadout (web berjalan)", padahal bukan milik instalasi ini. Pilihan: doctor membandingkan folder data web yang berjalan dengan folder datanya sendiri, atau installer memberi tahu port mana yang dicek.
+
 ## Catatan 13 Nov 2026 (malam)
 - 3: `scripts/sync_state.py` + routine harian membaca daftar MCP/skill OpenBot.
 - 4: `scripts/check_updates.py` (npm/PyPI/commit git); tombol Update, Nyala/Mati (MCP & skill), Lepas.

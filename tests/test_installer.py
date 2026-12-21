@@ -6,6 +6,7 @@ install.ps1 is checked as text (no PowerShell here); a real run on Windows is a 
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -161,7 +162,12 @@ def test_purge_refuses_unsafe_data_folders(tmp_path):
 
     ours = box.home / "custom-data"
     ours.mkdir()
-    (ours / "config.toml").write_text("")
+    for f in ("config.toml", "approval_pin.json"):  # S2: common names alone do not prove the folder is ours
+        (ours / f).write_text("")
+    r = box.run("--uninstall", "--purge", AGENTLOADOUT_HOME=str(ours))
+    assert r.returncode == 1 and "tidak aman untuk dihapus" in r.stdout, r.stdout
+    assert not [c for c in box.calls() if c.startswith("rm ")]
+    (ours / "catalog.db").write_text("")
     r = box.run("--uninstall", "--purge", AGENTLOADOUT_HOME=str(ours))
     assert r.returncode == 0 and f"rm -rf -- {ours}" in box.calls(), r.stdout
 
@@ -197,6 +203,21 @@ def test_uv_from_the_official_installer_and_no_agent_found(tmp_path):
     assert "Perintah agentloadout sudah terpasang, tapi belum terdaftar di agen mana pun." in r.stdout
 
 
+def test_fresh_uv_is_seen_by_the_closing_doctor(tmp_path, served):  # noqa: F811
+    # Q1: no uv yet, PATH=/usr/bin:/bin plus fakes; the official installer puts uv in ~/.local/bin, which this
+    # shell does not know. The doctor at the end must still find it, not report "uv tidak ditemukan".
+    root, url = served
+    publish(root, snap_data(n=3))
+    box = Box(tmp_path, uv=False, snapshot_url=url)
+    r = box.run()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "uv tidak ditemukan" not in r.stdout and "GAGAL" not in r.stdout
+    log = (box.data / "install.log").read_text()
+    assert re.search(r"OK +uv +uv 0\.0\.0-fake ditemukan", log), log
+    r = box.run("--uninstall")
+    assert r.returncode == 0 and not [c for c in box.calls() if c.startswith("where")]
+
+
 def test_powershell_installer_text():
     text = PS1.read_text()
     assert "EKSPERIMENTAL" in text
@@ -207,8 +228,13 @@ def test_powershell_installer_text():
     assert "https://astral.sh/uv/0.14.0/install.ps1" in text
     # --purge: same rules as install.sh, checked before anything is removed
     guard = text.split("function Test-PurgeSafe", 1)[1].split("function Get-InstalledVersion", 1)[0]
-    for rule in ("[A-Za-z]:", "'..'", "GetPathRoot", "USERPROFILE", "'catalog.db', 'approval_pin.json', 'config.toml'"):
+    for rule in ("[A-Za-z]:", "'..'", "GetPathRoot", "USERPROFILE", "ReparsePoint", "$d.Parent", "'catalog.db'"):
         assert rule in guard, rule
+    assert "config.toml" not in guard.split("# config.toml", 1)[0]  # S2: catalog.db is required
+    assert guard.index("ReparsePoint") < guard.index("'catalog.db'")
+    assert " where" not in text  # Q2: uninstall does not start agentloadout, which would create the folder
+    doctor = text.split("@('doctor')", 1)[0].rsplit("$env:NO_COLOR = '1'", 1)[1]
+    assert "Split-Path -Parent $uv" in doctor and "$env:Path = $oldPath" in text  # Q1: doctor sees the new uv
     assert text.index("Test-PurgeSafe $data") < text.index("Write-Step 1 'Melepas dari agen'")
     code = [ln.split("#")[0] for ln in text.splitlines()]
     assert not [ln for ln in code if ln.strip().startswith("exit")]  # exit would close the user's window

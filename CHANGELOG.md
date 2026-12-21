@@ -7,7 +7,8 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 ## [Unreleased]
 
 ### Added
-- `agentloadout doctor [--online]`: checks uv, every detected harness (MCP server registered with the current path), the guide skill, the approval PIN, the GitHub token (only whether it exists and its source, never the value), catalog age (old after 7 days) and the web port, with one `Perbaiki:` line per problem (GitHub answering 403/429 with `--online` is shown as an exhausted quota, not as offline). Read-only (creates no file), offline by default, ASCII output, no color with `NO_COLOR`; exit 1 only when a check fails (a missing PIN is a warning).
+- `agentloadout doctor [--online]`: checks uv (a uv in `~/.local/bin` that the terminal does not know yet is a
+  warning: open a new terminal), every detected harness (MCP server registered with the current path), the guide skill, the approval PIN, the GitHub token (only whether it exists and its source, never the value), catalog age (old after 7 days) and the web port, with one `Perbaiki:` line per problem (GitHub answering 403/429 with `--online` is shown as an exhausted quota, not as offline). Read-only (creates no file), offline by default, ASCII output, no color with `NO_COLOR`; exit 1 only when a check fails (a missing PIN is a warning).
 - Ready-made catalog (snapshot): a new install fills the catalog in seconds from a JSON snapshot instead of
   fetching every repository from GitHub. The download (manifest, then the dated file, then its sha256) is
   validated strictly (size limits, chunked unpacking, GitHub URLs only, known kinds and risk codes, format
@@ -19,8 +20,8 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   on top of the last published one and publishes it on the `catalog-latest` prerelease (data file first,
   manifest last, 3 older files kept; file names carry the UTC time and a published file is never replaced).
   It refuses to publish when the item count drops more than 20% against the last snapshot or more than half
-  of the items are unchecked (no check on a first run without a previous snapshot; a manual run with the
-  input `force` publishes anyway). It publishes nothing unless the repository variable
+  of the items are unchecked (no check on a first run, which is only when the last snapshot answers 404; any
+  other failure to read it stops the job; a manual run with the input `force` publishes anyway). It publishes nothing unless the repository variable
   `CATALOG_PUBLISH` is `1`; it never runs for pull requests.
 - One-line installers: `install.sh` (Linux, macOS; `curl -fsSL …/install.sh | sh`) and `install.ps1`
   (Windows, experimental). They check that git really runs, install uv with the official Astral installer
@@ -30,7 +31,8 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   summary with the next steps. Running again skips the same version and updates an older one. `--uninstall`
   removes the MCP server and the program but keeps the data folder (PIN, plans) unless `--purge`; uv stays.
   `--purge` only removes an absolute folder without `..` that is not `/`, a drive root, the home folder or a
-  parent of it, and that holds Agent Loadout files (`catalog.db`, `approval_pin.json` or `config.toml`).
+  parent of it, has no junction or symlink in its path (Windows), and that holds a `catalog.db`. The
+  closing doctor sees a freshly installed uv, so it does not report uv as missing.
   `install.sh` refuses root/sudo before it creates any folder or log.
   No questions, no sudo, no shell profile edits.
 - `agentloadout refresh --snapshot`: download only the ready-made catalog (no GitHub collector); a failure is

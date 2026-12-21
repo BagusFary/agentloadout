@@ -225,7 +225,8 @@ do_install() {
     CAT_NOTE="Katalog siap pakai belum bisa diunduh atau tidak lolos pemeriksaan, jadi tidak dipakai. Jalankan lagi nanti; bila terus terjadi, katalog diambil langsung dari GitHub saat pertama dipakai."
   fi
 
-  DOCTOR=$(NO_COLOR=1 "$AL" doctor </dev/null 2>&1)
+  # this shell may not know uv's folder yet (fresh uv): doctor gets it on PATH, like a new terminal
+  DOCTOR=$(PATH="${UV%/*}:$PATH" NO_COLOR=1 "$AL" doctor </dev/null 2>&1)
   log "\$ $AL doctor"
   log "$DOCTOR"
   print_summary
@@ -288,17 +289,14 @@ print_summary() {
   say "Jalankan ulang perintah install kapan saja untuk memperbarui. Hapus: curl -fsSL $SCRIPT_URL | sh -s -- --uninstall"
 }
 
-purge_ok() {  # never trust the data path: absolute, no "..", not /, HOME or above it, and holding our own files
+purge_ok() {  # never trust the data path: absolute, no "..", not /, HOME or above it, and holding our catalog.db
   case $DATA in /*) ;; *) return 1 ;; esac
   case /$DATA/ in */../*) return 1 ;; esac
   _real=$(cd -P -- "$DATA" 2>/dev/null && pwd -P) || return 1
   _home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
   [ "$_real" != / ] && [ "$_real" != "$_home" ] || return 1
   case $_home/ in "$_real"/*) return 1 ;; esac
-  for _m in catalog.db approval_pin.json config.toml; do
-    [ -f "$_real/$_m" ] && return 0
-  done
-  return 1
+  [ -f "$_real/catalog.db" ]  # config.toml alone is too common to prove the folder is ours
 }
 
 do_uninstall() {
@@ -311,10 +309,6 @@ do_uninstall() {
     [ -n "$BIN" ] && AL="$BIN/agentloadout"
   fi
   _openbot=
-  if [ -n "$AL" ] && [ -x "$AL" ]; then
-    _w=$("$AL" where </dev/null 2>/dev/null | sed -n 's/^data *: //p')
-    [ -n "$_w" ] && DATA=$_w
-  fi
   if [ -n "$PURGE" ] && ! purge_ok; then  # checked before anything is removed
     die "folder data tidak aman untuk dihapus atau bukan folder data Agent Loadout: $DATA" \
         "hapus foldernya sendiri bila memang tidak dipakai lagi, atau jalankan tanpa --purge."
