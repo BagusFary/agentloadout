@@ -10,7 +10,7 @@
   agentloadout ui [--on-demand] [--port N]         local web catalog (http://127.0.0.1:8787)
   agentloadout plans | approve <id> | reject <id>  review install plans made by agents
   agentloadout doctor [--online]                   check the installation; one fix per problem (read-only)
-  agentloadout refresh | backup | restore [file] | check-updates | where | harnesses
+  agentloadout refresh [--snapshot] | backup | restore [file] | check-updates | where | harnesses
   agentloadout mcp                                 MCP server over stdio (harnesses run this)
 
 Install from GitHub (there is no PyPI release; the PyPI package named `agentloadout` is not ours):
@@ -306,6 +306,34 @@ def cmd_uninstall(a):
     return 0
 
 
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+
+
+def cmd_refresh_snapshot() -> int:
+    """Download the ready-made catalog only (installer step 4): fast, never the slow GitHub collector.
+    The last line is `Katalog: <n> item (data <date>)` for the installer summary."""
+    import re
+    from . import db, filelock, refresh, snapshot
+    fd = refresh.try_lock()
+    if fd is None:
+        print("agentloadout: refresh lain sedang berjalan; coba lagi nanti.", file=sys.stderr)
+        return 1
+    try:
+        r = snapshot.update()
+        con = db.connect()
+        n = snapshot.item_count(con)
+        con.close()
+    except snapshot.SnapshotError as e:
+        print(f"katalog siap pakai tidak dipakai: {e}", file=sys.stderr)
+        return 1
+    finally:
+        filelock.release(fd)
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", r.get("file") or "")
+    day = f"{int(m[3])} {MONTHS[int(m[2]) - 1]} {m[1]}" if m else "?"
+    print(f"Katalog: {n} item (data {day})")
+    return 0
+
+
 def _print_plan(p):
     print(f"\nRencana {p['id']}  [{p['status']}]  dibuat {p['created_at']} oleh {p['created_by']}")
     print(f"  {p['action']} {p['kind']} {p['item_id']}  ({p['repo_url']})")
@@ -544,7 +572,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doctor", help="check the installation and show one fix per problem (changes nothing)")
     p.add_argument("--online", action="store_true", help="also contact GitHub (token and connection)")
     sub.add_parser("harnesses", help="show detected harnesses")
-    sub.add_parser("refresh", help="back up and fetch the catalog now")
+    p = sub.add_parser("refresh", help="back up and fetch the catalog now")
+    p.add_argument("--snapshot", action="store_true",
+                   help="only download the ready-made catalog (no GitHub collector; used by the installer)")
     sub.add_parser("mcp", help="run the MCP server over stdio")
     sub.add_parser("backup", help="back up the catalog database")
     p = sub.add_parser("restore", help="restore the catalog from a backup")
@@ -620,6 +650,8 @@ def _dispatch(a, ap) -> int:
             print(f"{'✓' if i['detected'] else '·'} {i['name']:12} config: {i['config']}")
     elif a.cmd == "refresh":
         from . import refresh
+        if a.snapshot:
+            return cmd_refresh_snapshot()
         return refresh.run_locked()  # same lock as the MCP background refresh
     elif a.cmd == "mcp":
         from . import mcp_server

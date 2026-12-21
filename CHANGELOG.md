@@ -18,6 +18,14 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   on top of the last published one and publishes it on the `catalog-latest` prerelease (data file first,
   manifest last, 3 older files kept). It publishes nothing unless the repository variable
   `CATALOG_PUBLISH` is `1`; it never runs for pull requests.
+- One-line installers: `install.sh` (Linux, macOS; `curl -fsSL …/install.sh | sh`) and `install.ps1`
+  (Windows, experimental). They check that git really runs, install uv with the official Astral installer
+  when it is missing (and call it by its full path), install the pinned version with `uv tool install`, run
+  `agentloadout setup --yes`, download the ready-made catalog and end with `agentloadout doctor` and a short
+  summary with the next steps. Running again skips the same version and updates an older one. `--uninstall`
+  removes the MCP server and the program but keeps the data folder (PIN, plans) unless `--purge`; uv stays.
+  No questions, no sudo, no shell profile edits.
+- `agentloadout refresh --snapshot`: download only the ready-made catalog (no GitHub collector).
 
 ### Changed
 - Without a GitHub token, "update the catalog" (MCP server, web, `agentloadout refresh`, routine) now downloads

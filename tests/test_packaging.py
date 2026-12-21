@@ -36,3 +36,12 @@ def test_sdist_and_wheel_are_clean(sb):
     assert not [n for n in names if n.startswith(("docs/", "scripts/", "TODO", "data/", "dist/"))], names
     hits = [(n, p.pattern) for n, b in files.items() for p in PATTERNS if p.search(b.decode("utf-8", "replace"))]
     assert hits == []
+
+
+def test_installers_carry_the_package_version():
+    """install.sh / install.ps1 pin VERSION; the release commit changes it together with pyproject (RELEASING.md)."""
+    pyproject = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M)[1]
+    assert pyproject == __version__
+    sh = re.search(r'^VERSION="([^"]+)"', (ROOT / "install.sh").read_text(), re.M)[1]
+    ps1 = re.search(r'^\$Version = "([^"]+)"', (ROOT / "install.ps1").read_text(), re.M)[1]
+    assert sh == ps1 == __version__
