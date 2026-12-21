@@ -36,6 +36,7 @@ FAKE_CURL = """#!/bin/sh
 echo "curl $*" >> "$FAKE_LOG"
 echo 'mkdir -p "$HOME/.local/bin" && cp "$FAKE_UV_SRC" "$HOME/.local/bin/uv" && chmod +x "$HOME/.local/bin/uv"'
 """
+FAKE_RM = '#!/bin/sh\necho "rm $*" >> "$FAKE_LOG"\n'  # records instead of deleting
 BROKEN_GIT = "#!/bin/sh\necho 'xcrun: error: invalid active developer path' >&2\nexit 1\n"
 
 
@@ -72,7 +73,7 @@ class Box:
 
     def run(self, *args, **env):
         return subprocess.run(["sh", str(SH), *args], env={**self.env, **env}, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=120, cwd=self.home.parent)
 
     def calls(self):
         return self.log.read_text().splitlines() if self.log.exists() else []
@@ -142,6 +143,37 @@ def test_install_rerun_uninstall_and_purge(tmp_path, served):  # noqa: F811
     assert (box.bin / "uv").exists()  # uv itself stays
 
 
+def test_purge_refuses_unsafe_data_folders(tmp_path):
+    box = Box(tmp_path)
+    _script(box.bin / "rm", FAKE_RM)  # even a wrong verdict deletes nothing
+    (box.home / "catalog.db").write_text("")  # markers alone are not enough
+    (tmp_path / "catalog.db").write_text("")
+    other = tmp_path / "other" / "agentloadout"
+    other.mkdir(parents=True)
+    (other / "keep.txt").write_text("not ours")
+    bad = ["/", "/home", str(tmp_path), f"{box.home}/..", str(box.home), f"{box.home}/", "rel/agentloadout",
+           f"{box.home}/x/../agentloadout", str(other), str(tmp_path / "missing")]
+    for value in bad:
+        r = box.run("--uninstall", "--purge", AGENTLOADOUT_HOME=value)
+        assert r.returncode == 1 and "tidak aman untuk dihapus" in r.stdout, (value, r.stdout)
+    assert not [c for c in box.calls() if c.startswith("rm ")]
+    assert not (tmp_path / "rel").exists()  # uninstall creates no folder for its log
+
+    ours = box.home / "custom-data"
+    ours.mkdir()
+    (ours / "config.toml").write_text("")
+    r = box.run("--uninstall", "--purge", AGENTLOADOUT_HOME=str(ours))
+    assert r.returncode == 0 and f"rm -rf -- {ours}" in box.calls(), r.stdout
+
+
+def test_root_is_refused_before_anything_is_made(tmp_path):
+    box = Box(tmp_path)
+    _script(box.bin / "id", "#!/bin/sh\necho 0\n")
+    r = box.run()
+    assert r.returncode == 1 and "jangan jalankan dengan sudo" in r.stdout and "Log      :" not in r.stdout
+    assert not (box.home / ".local").exists() and box.calls() == []
+
+
 def test_missing_git_is_a_friendly_stop(tmp_path):
     box = Box(tmp_path, git=False)
     r = box.run()
@@ -155,7 +187,7 @@ def test_uv_from_the_official_installer_and_no_agent_found(tmp_path):
     box = Box(tmp_path, uv=False, harness=False)
     r = box.run()
     calls = box.calls()
-    assert calls[0] == "curl -LsSf https://astral.sh/uv/install.sh"
+    assert calls[0] == "curl -LsSf https://astral.sh/uv/0.14.0/install.sh"  # pinned uv release
     # uv was called by its full path: ~/.local/bin is not on PATH and the shell did not change
     assert "uv dipasang dari installer resmi Astral" in r.stdout
     assert "tool install git+https://github.com/BagusFary/agentloadout@v0.6.0" in calls
@@ -172,5 +204,11 @@ def test_powershell_installer_text():
     assert "'--force'" in text and "tool update-shell" in text and "'setup', '--yes'" in text
     assert "'refresh', '--snapshot'" in text and "@('doctor')" in text and "'uninstall', '--yes'" in text
     assert "Read-Host" not in text  # irm | iex: no questions
+    assert "https://astral.sh/uv/0.14.0/install.ps1" in text
+    # --purge: same rules as install.sh, checked before anything is removed
+    guard = text.split("function Test-PurgeSafe", 1)[1].split("function Get-InstalledVersion", 1)[0]
+    for rule in ("[A-Za-z]:", "'..'", "GetPathRoot", "USERPROFILE", "'catalog.db', 'approval_pin.json', 'config.toml'"):
+        assert rule in guard, rule
+    assert text.index("Test-PurgeSafe $data") < text.index("Write-Step 1 'Melepas dari agen'")
     code = [ln.split("#")[0] for ln in text.splitlines()]
     assert not [ln for ln in code if ln.strip().startswith("exit")]  # exit would close the user's window

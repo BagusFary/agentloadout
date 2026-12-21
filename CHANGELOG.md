@@ -19,23 +19,30 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   on top of the last published one and publishes it on the `catalog-latest` prerelease (data file first,
   manifest last, 3 older files kept; file names carry the UTC time and a published file is never replaced).
   It refuses to publish when the item count drops more than 20% against the last snapshot or more than half
-  of the items are unchecked. It publishes nothing unless the repository variable
+  of the items are unchecked (no check on a first run without a previous snapshot; a manual run with the
+  input `force` publishes anyway). It publishes nothing unless the repository variable
   `CATALOG_PUBLISH` is `1`; it never runs for pull requests.
 - One-line installers: `install.sh` (Linux, macOS; `curl -fsSL …/install.sh | sh`) and `install.ps1`
   (Windows, experimental). They check that git really runs, install uv with the official Astral installer
-  when it is missing (and call it by its full path), install the pinned version with `uv tool install`, run
+  pinned to uv 0.14.0 when it is missing (the installer script itself is not checksummed: a residual
+  supply-chain risk) (and call it by its full path), install the pinned version with `uv tool install`, run
   `agentloadout setup --yes`, download the ready-made catalog and end with `agentloadout doctor` and a short
   summary with the next steps. Running again skips the same version and updates an older one. `--uninstall`
   removes the MCP server and the program but keeps the data folder (PIN, plans) unless `--purge`; uv stays.
+  `--purge` only removes an absolute folder without `..` that is not `/`, a drive root, the home folder or a
+  parent of it, and that holds Agent Loadout files (`catalog.db`, `approval_pin.json` or `config.toml`).
+  `install.sh` refuses root/sudo before it creates any folder or log.
   No questions, no sudo, no shell profile edits.
-- `agentloadout refresh --snapshot`: download only the ready-made catalog (no GitHub collector).
+- `agentloadout refresh --snapshot`: download only the ready-made catalog (no GitHub collector); a failure is
+  stored as the last error, so the web shows it.
 
 ### Changed
 - Without a GitHub token, "update the catalog" (MCP server, web, `agentloadout refresh`, routine) now downloads
   the snapshot instead of running the collector, so the anonymous 60 requests/hour no longer turn items back
   into "belum diperiksa". The collector stays the fallback for an empty catalog and runs as before with a token
   once the catalog has data. An existing catalog is re-checked at most once an hour.
-- Applying a skill plan refuses a skill folder that resolves outside the cloned repository.
+- Applying a skill plan refuses a skill folder that resolves outside the cloned repository, and a skill
+  folder holding a link that points outside it (it used to be copied with what the link pointed to).
 - Collector: a repository whose details could not be fetched is kept as "belum diperiksa" (completed by the
   next run) instead of being dropped; in CI (`AGENTLOADOUT_REUSE_UNCHANGED=1`) unchanged repositories are
   reused even with a token.

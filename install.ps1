@@ -19,6 +19,8 @@ function Invoke-AgentLoadoutInstaller {
     $ErrorActionPreference = 'Continue'
     $repo = 'https://github.com/BagusFary/agentloadout'
     $scriptUrl = "https://raw.githubusercontent.com/BagusFary/agentloadout/v$Version/install.ps1"
+    # the official uv installer, pinned to one uv release (content not checksummed: residual supply-chain risk)
+    $uvInstaller = 'https://astral.sh/uv/0.14.0/install.ps1'
     $uninstallCmd = "& ([scriptblock]::Create((irm $scriptUrl))) --uninstall"
     $color = -not $env:NO_COLOR
     $env:PYTHONUTF8 = '1'            # agentloadout output stays readable in a cp1252 console
@@ -88,6 +90,21 @@ function Invoke-AgentLoadoutInstaller {
         & $g.Source --version *> $null
         return ($LASTEXITCODE -eq 0)
     }
+    function Test-PurgeSafe([string]$P) {
+        # never trust the data path: absolute with a drive (or UNC), no "..", not a drive root, the user
+        # folder or above it, and holding our own files
+        if (-not $P -or -not ($P -match '^([A-Za-z]:[\\/]|\\\\)')) { return $false }
+        if (($P -split '[\\/]') -contains '..') { return $false }
+        try { $full = [System.IO.Path]::GetFullPath($P).TrimEnd('\', '/') } catch { return $false }
+        $root = [System.IO.Path]::GetPathRoot($full).TrimEnd('\', '/')
+        if (-not $full -or ($full -ieq $root)) { return $false }
+        $me = [System.IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\', '/')
+        if (($full -ieq $me) -or $me.StartsWith($full + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+        foreach ($m in @('catalog.db', 'approval_pin.json', 'config.toml')) {
+            if (Test-Path -LiteralPath (Join-Path $full $m) -PathType Leaf) { return $true }
+        }
+        return $false
+    }
     function Get-InstalledVersion([string]$Exe) {
         if (-not (Test-Path -LiteralPath $Exe)) { return $null }
         $v = (& $Exe --version 2>$null) -join ' '
@@ -111,6 +128,8 @@ function Invoke-AgentLoadoutInstaller {
     $script:AlLog = $null
     $script:AlSteps = if ($mode -eq 'uninstall') { 2 } else { 4 }
     try {
+        # the log lives in the data folder; uninstall never creates that folder
+        if ($mode -eq 'uninstall' -and -not (Test-Path -LiteralPath $data -PathType Container)) { throw 'no-log' }
         New-Item -ItemType Directory -Force -Path $data | Out-Null
         $script:AlLog = Join-Path $data 'install.log'
         Write-Log ''
@@ -130,6 +149,11 @@ function Invoke-AgentLoadoutInstaller {
             if ($al -and (Test-Path -LiteralPath $al)) {
                 $w = (& $al where 2>$null) | Where-Object { $_ -match '^data\s*:\s*(.+)$' } | Select-Object -First 1
                 if ($w -match '^data\s*:\s*(.+)$') { $data = $Matches[1].Trim() }
+            }
+            if ($purge -and -not (Test-PurgeSafe $data)) {  # checked before anything is removed
+                Stop-Install "folder data tidak aman untuk dihapus atau bukan folder data Agent Loadout: $data" 'hapus foldernya sendiri bila memang tidak dipakai lagi, atau jalankan tanpa --purge.'
+            }
+            if ($al -and (Test-Path -LiteralPath $al)) {
                 Write-Step 1 'Melepas dari agen'
                 $r = Invoke-Logged $al @('uninstall', '--yes')
                 if ($r.Code -ne 0) { Write-Fail; Stop-Install 'agentloadout uninstall gagal.' 'baca log di bawah, lalu jalankan lagi dengan --uninstall.' }
@@ -150,10 +174,6 @@ function Invoke-AgentLoadoutInstaller {
                 Write-Host 'Program agentloadout tidak terpasang lewat uv; tidak ada yang dilepas dari agen.'
             }
             if ($purge) {
-                $leaf = Split-Path -Leaf $data.TrimEnd('\', '/')
-                $unsafe = (-not $data) -or ($data.TrimEnd('\', '/') -eq $env:USERPROFILE) -or
-                          (($leaf -ne 'agentloadout') -and ($data -ne $env:AGENTLOADOUT_HOME))
-                if ($unsafe) { Stop-Install "folder data tidak aman untuk dihapus: $data" 'hapus foldernya sendiri bila memang tidak dipakai lagi.' }
                 $script:AlLog = $null
                 Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
             }
@@ -180,7 +200,7 @@ function Invoke-AgentLoadoutInstaller {
         $uv = Find-Uv
         if (-not $uv) {
             Write-Log 'uv tidak ditemukan: memasang dari installer resmi Astral'
-            Invoke-Logged 'powershell' @('-NoProfile', '-ExecutionPolicy', 'ByPass', '-Command', 'irm https://astral.sh/uv/install.ps1 | iex') | Out-Null
+            Invoke-Logged 'powershell' @('-NoProfile', '-ExecutionPolicy', 'ByPass', '-Command', "irm $uvInstaller | iex") | Out-Null
             Update-SessionPath
             $uv = Find-Uv
             if (-not $uv) {

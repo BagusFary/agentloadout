@@ -17,7 +17,10 @@
 VERSION="0.6.0"  # set by the release commit (tests/test_packaging.py checks it against pyproject.toml)
 REPO="https://github.com/BagusFary/agentloadout"
 SCRIPT_URL="https://raw.githubusercontent.com/BagusFary/agentloadout/v$VERSION/install.sh"
-UV_INSTALLER="https://astral.sh/uv/install.sh"
+# the official uv installer, pinned to one uv release (the versioned URL never changes; its content is not
+# checksummed here: a residual supply-chain risk shared with every `curl | sh` install of uv)
+UV_VERSION="0.14.0"
+UV_INSTALLER="https://astral.sh/uv/$UV_VERSION/install.sh"
 
 say() { printf '%s\n' "$*"; }
 
@@ -47,7 +50,7 @@ die() {  # die <problem> <fix>: what happened, what is safe, how to fix it
   say "  Masalah  : $1"
   say "  Perbaiki : $2"
   say "  Bantuan  : salin 10 baris terakhir log ini (tanpa token) ke pengembang."
-  say "  Log      : $(show "$LOG")"
+  [ "$LOG" = /dev/null ] || say "  Log      : $(show "$LOG")"
   exit 1
 }
 
@@ -149,10 +152,6 @@ summary_counts() {  # "<ok> <warnings> <failures>" from the doctor's last line
 do_install() {
   SAFE="Belum ada yang diubah di agen Anda."
   step 1 "Memeriksa uv dan git"
-  if [ "$(id -u 2>/dev/null)" = 0 ]; then
-    say "$(paint 31 GAGAL)"
-    die "jangan jalankan dengan sudo." "jalankan lagi sebagai pengguna biasa, tanpa sudo."
-  fi
   if ! git_works; then
     say "$(paint 31 GAGAL)"
     die "git belum terpasang." "$(git_hint)"
@@ -289,6 +288,19 @@ print_summary() {
   say "Jalankan ulang perintah install kapan saja untuk memperbarui. Hapus: curl -fsSL $SCRIPT_URL | sh -s -- --uninstall"
 }
 
+purge_ok() {  # never trust the data path: absolute, no "..", not /, HOME or above it, and holding our own files
+  case $DATA in /*) ;; *) return 1 ;; esac
+  case /$DATA/ in */../*) return 1 ;; esac
+  _real=$(cd -P -- "$DATA" 2>/dev/null && pwd -P) || return 1
+  _home=$(cd -P -- "$HOME" 2>/dev/null && pwd -P) || return 1
+  [ "$_real" != / ] && [ "$_real" != "$_home" ] || return 1
+  case $_home/ in "$_real"/*) return 1 ;; esac
+  for _m in catalog.db approval_pin.json config.toml; do
+    [ -f "$_real/$_m" ] && return 0
+  done
+  return 1
+}
+
 do_uninstall() {
   SAFE="Belum ada yang dihapus."
   STEPS=2
@@ -302,6 +314,12 @@ do_uninstall() {
   if [ -n "$AL" ] && [ -x "$AL" ]; then
     _w=$("$AL" where </dev/null 2>/dev/null | sed -n 's/^data *: //p')
     [ -n "$_w" ] && DATA=$_w
+  fi
+  if [ -n "$PURGE" ] && ! purge_ok; then  # checked before anything is removed
+    die "folder data tidak aman untuk dihapus atau bukan folder data Agent Loadout: $DATA" \
+        "hapus foldernya sendiri bila memang tidak dipakai lagi, atau jalankan tanpa --purge."
+  fi
+  if [ -n "$AL" ] && [ -x "$AL" ]; then
     step 1 "Melepas dari agen"
     _out=$("$AL" uninstall --yes </dev/null 2>&1)
     _rc=$?
@@ -324,14 +342,6 @@ do_uninstall() {
     say "Program agentloadout tidak terpasang lewat uv; tidak ada yang dilepas dari agen."
   fi
   if [ -n "$PURGE" ]; then
-    _base=${DATA%/}
-    _base=${_base##*/}
-    case ${DATA%/} in
-      "" | / | "$HOME") die "folder data tidak aman untuk dihapus: $DATA" "hapus foldernya sendiri bila memang tidak dipakai lagi." ;;
-    esac
-    if [ "$_base" != agentloadout ] && [ "${DATA%/}" != "${AGENTLOADOUT_HOME%/}" ]; then
-      die "folder data tidak aman untuk dihapus: $DATA" "hapus foldernya sendiri bila memang tidak dipakai lagi."
-    fi
     LOG=/dev/null
     rm -rf -- "$DATA"
   fi
@@ -374,9 +384,16 @@ main() {
   COLOR=
   if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then COLOR=1; fi
   OS=$(uname -s 2>/dev/null)
-  DATA=$(data_dir)
   LOG=/dev/null
-  if mkdir -p "$DATA" 2>/dev/null; then
+  if [ "$(id -u 2>/dev/null)" = 0 ]; then  # before any folder or log is made: sudo keeps HOME
+    SAFE="Belum ada yang diubah."
+    die "jangan jalankan dengan sudo atau sebagai root." "jalankan lagi sebagai pengguna biasa, tanpa sudo."
+  fi
+  DATA=$(data_dir)
+  # the log lives in the data folder; uninstall never creates that folder
+  case $DATA in /*) _mk=1 ;; *) _mk= ;; esac
+  [ "$MODE" = uninstall ] && [ ! -d "$DATA" ] && _mk=
+  if [ -n "$_mk" ] && mkdir -p "$DATA" 2>/dev/null; then
     LOG="$DATA/install.log"
     log ""
     log "=== install.sh $VERSION $MODE $(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null) ($OS)"

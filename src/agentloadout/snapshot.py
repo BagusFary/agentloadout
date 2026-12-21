@@ -474,10 +474,14 @@ def export(con, now: dt.datetime | None = None) -> dict:
 
 
 def publish_check(data: dict, base_items: int | None) -> str | None:
-    """CI gate before publishing: why this export looks broken (vs the last snapshot), or None."""
+    """CI gate before publishing: why this export looks broken against the last snapshot, or None.
+    Without a last snapshot (first run) there is nothing to compare: the export passes and its manifest
+    records how many items are unchecked, for the next runs to complete."""
+    if not base_items:
+        return None
     n = len(data["items"])
     unchecked = sum(1 for it in data["items"] if it.get("checked") == 0)
-    if base_items and n < base_items * (1 - MAX_DROP):
+    if n < base_items * (1 - MAX_DROP):
         return f"jumlah item turun dari {base_items} ke {n} (lebih dari {MAX_DROP:.0%})"
     if unchecked > n * MAX_UNCHECKED:
         return f"{unchecked} dari {n} item belum diperiksa (lebih dari {MAX_UNCHECKED:.0%})"
@@ -507,6 +511,7 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     e = sub.add_parser("export", help="CI: write catalog-<date>.json.gz + catalog-manifest.json")
     e.add_argument("--out", required=True)
+    e.add_argument("--force", action="store_true", help="publish even when the sanity checks fail (manual run)")
     p = sub.add_parser("pull", help="download the newest snapshot into the local catalog")
     p.add_argument("--url")
     p.add_argument("--allow-stale", action="store_true", help="accept a snapshot older than 7 days (CI base)")
@@ -520,9 +525,11 @@ def main(argv=None) -> int:
         con = db.connect()
         data = export(con)
         why = publish_check(data, (db.get_meta(con, "snapshot") or {}).get("items"))
-        if why:
-            print(f"snapshot tidak diterbitkan: {why}", file=sys.stderr)
+        if why and not a.force:
+            print(f"snapshot tidak diterbitkan: {why} (lewati dengan input force pada run manual)", file=sys.stderr)
             return 1
+        if why:
+            print(f"::warning::force: snapshot tetap diterbitkan walau {why}", file=sys.stderr)
         m = write(data, a.out)
         print(json.dumps(m))
         return 0

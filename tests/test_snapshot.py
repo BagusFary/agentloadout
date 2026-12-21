@@ -111,7 +111,7 @@ def test_labels_and_links_come_from_our_own_rules():
 
 
 def test_unsafe_skill_paths_are_dropped():
-    bad = ["../../../.ssh", "/home/x/.ssh", "a/../../b", "..", "C:/Users/x", "c:x", "a\\b", "", "a\0b"]
+    bad = ["../../../.ssh", "/srv/x/.ssh", "a/../../b", "..", "C:/Users/x", "c:x", "a\\b", "", "a\0b"]
     good = [".", "skills/pdf", "a..b/c"]
     d = snap_data()
     d["items"][0].update(skill_paths=bad + good,
@@ -266,10 +266,26 @@ def test_ci_refuses_to_publish_a_broken_export(tmp_path, monkeypatch):
     con.execute("UPDATE items SET checked = 0 WHERE id IN ('acme/repo-4', 'acme/repo-5', 'acme/repo-6', 'acme/repo-7')")
     con.commit()
     assert S.main(["export", "--out", str(out)]) == 1 and not out.exists()  # 4 of 6 unchecked
-    con.execute("UPDATE items SET checked = 1 WHERE id = 'acme/repo-4'")
+    assert S.main(["export", "--out", str(out), "--force"]) == 0  # manual run with the input force
+    shutil.rmtree(out)
+    con.execute("DELETE FROM meta WHERE key = 'snapshot'")  # first run: nothing to compare against
     con.commit()
     con.close()
-    assert S.main(["export", "--out", str(out)]) == 0 and len(list(out.glob("catalog-*.json.gz"))) == 1
+    assert S.main(["export", "--out", str(out)]) == 0
+    m = json.loads((out / S.MANIFEST_NAME).read_text())
+    assert m["items"] == 6 and m["unchecked"] == 4  # recorded for the next runs to complete
+
+
+def test_failed_snapshot_refresh_is_recorded(tmp_path, monkeypatch):
+    from agentloadout import cli, db
+    monkeypatch.setenv("AGENTLOADOUT_HOME", str(tmp_path / "al"))
+    with pytest.raises(SystemExit) as end:
+        cli.main(["refresh", "--snapshot"])  # conftest points the snapshot URL at a closed port
+    assert end.value.code == 1
+    con = db.connect()
+    err, prog = db.get_meta(con, "last_error"), db.get_meta(con, "progress")
+    con.close()
+    assert "katalog siap pakai tidak dipakai" in err["message"] and prog["running"] is False
 
 
 def test_export_only_runs_in_github_actions(tmp_path, monkeypatch):
@@ -441,4 +457,5 @@ def test_workflow_publishes_nothing_without_the_variable():
     assert pub.index("upload catalog-latest \"$data\"") < pub.index("upload catalog-latest dist/catalog-manifest.json")
     assert "--prerelease" in pub and "--latest=false" in pub and "tail -n +5" in pub
     assert 'upload catalog-latest "$data"\n' in pub  # S2: the data file is never replaced (no --clobber)
+    assert "FORCE: ${{ inputs.force }}" in jobs["collect"] and "set -- --force" in jobs["collect"]
     assert "AGENTLOADOUT_REUSE_UNCHANGED: \"1\"" in jobs["collect"] and "--allow-stale" in jobs["collect"]

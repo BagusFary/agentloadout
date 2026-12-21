@@ -324,6 +324,7 @@ def cmd_refresh_snapshot() -> int:
         n = snapshot.item_count(con)
         con.close()
     except snapshot.SnapshotError as e:
+        refresh.record_error(f"katalog siap pakai tidak dipakai: {e}")  # the web shows this, not a stale state
         print(f"katalog siap pakai tidak dipakai: {e}", file=sys.stderr)
         return 1
     finally:

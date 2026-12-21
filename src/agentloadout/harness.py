@@ -476,6 +476,13 @@ def install_skill_folder(src: Path, slug: str, location: str) -> dict:
         raise HarnessError(f"{src} tidak berisi SKILL.md")
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
         raise HarnessError(f"nama skill harus huruf kecil dan tanda hubung: {slug}")
+    # copytree copies what a link points to: a link leaving the skill folder (~/.ssh, ...) is refused
+    root = src.resolve()
+    for dirpath, dirnames, filenames in os.walk(src):
+        for name in dirnames + filenames:
+            f = Path(dirpath) / name
+            if f.is_symlink() and not f.resolve().is_relative_to(root):
+                raise HarnessError(f"skill berisi tautan ke luar foldernya ({f.relative_to(src)}); tidak dipasang")
     dest_root = SKILL_LOCATIONS[location]["dir"]
     dest = dest_root / slug
     backup = None
