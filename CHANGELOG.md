@@ -7,6 +7,18 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 ## [Unreleased]
 
 ### Added
+- First-PIN web wizard, backend (Linux only): `GET /api/setup/state` and `POST /api/setup/pin` create the
+  first approval PIN (`set_by` `web-wizard`, shown by `doctor` and `where`) only over exactly
+  `http://127.0.0.1:<port>` (no proxy, Tailscale or Funnel header), while no PIN exists, with the page's own
+  headers (`X-Agentloadout`, `Origin`, `Sec-Fetch-Site: same-origin`), a single-use page token, a rate limit
+  and a one-time 8-digit code from the user's terminal. The code is stored as a scrypt hash (0600), works once
+  for 30 minutes and locks after 5 wrong tries. The server also refuses a requester process (found through
+  `/proc`) whose environment or ancestors carry agent markers, but that check is weak (an agent can start a
+  browser without them): the terminal code is the real safeguard. The PIN is written with `O_EXCL` under the
+  PIN lock, so two requests at once create one PIN. Changing a PIN stays `agentloadout set-pin --reset`.
+- `agentloadout pin-code`: prints a new one-time code for the wizard, only to a terminal (not to a pipe, file
+  or log) and not inside an agent. `setup` prints one at its end on Linux when no PIN exists, and
+  `install.sh` shows one in its final summary (never in `install.log`). macOS and Windows keep `set-pin`.
 - `agentloadout doctor [--online]`: checks uv (a uv in `~/.local/bin` that the terminal does not know yet is a
   warning: open a new terminal), every detected harness (MCP server registered with the current path), the guide skill, the approval PIN, the GitHub token (only whether it exists and its source, never the value), catalog age (old after 7 days) and the web port, with one `Perbaiki:` line per problem (GitHub answering 403/429 with `--online` is shown as an exhausted quota, not as offline). Read-only (creates no file), offline by default, ASCII output, no color with `NO_COLOR`; exit 1 only when a check fails (a missing PIN is a warning).
 - Ready-made catalog (snapshot): a new install fills the catalog in seconds from a JSON snapshot instead of

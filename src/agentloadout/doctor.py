@@ -164,16 +164,17 @@ def check_pin(port: int) -> dict:
     from . import pin
     f = paths.home_dir() / "approval_pin.json"
     if not f.exists():
-        fix = (f"buka http://127.0.0.1:{port} di browser komputer ini" if sys.platform.startswith("linux")
-               else "jalankan di terminal Anda sendiri: agentloadout set-pin")
+        fix = (f"buka http://127.0.0.1:{port} di browser komputer ini, masukkan kode dari `agentloadout pin-code`"
+               if sys.platform.startswith("linux") else "jalankan di terminal Anda sendiri: agentloadout set-pin")
         return _line(WARN, "PIN", "belum dibuat, rencana belum bisa disetujui", fix)
     try:
-        ok = pin.record_ok(json.loads(f.read_text()))
+        rec = json.loads(f.read_text())
+        ok = pin.record_ok(rec)
     except (OSError, ValueError):
         ok = False
     if not ok:
         return _line(FAIL, "PIN", "catatan PIN rusak", "agentloadout set-pin --reset")
-    return _line(OK, "PIN", "sudah dibuat")
+    return _line(OK, "PIN", "sudah dibuat lewat wizard web" if rec.get("set_by") == "web-wizard" else "sudah dibuat")
 
 
 def _token(cfg: dict) -> tuple[str | None, str]:

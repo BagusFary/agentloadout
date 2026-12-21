@@ -206,6 +206,37 @@ def set_pin(new: str, old: str | None = None, by: str = "cli") -> int:
     return gen
 
 
+class PinAlreadySet(PinError):
+    def __init__(self):
+        super().__init__("PIN persetujuan sudah dibuat. Untuk menggantinya, jalankan di terminal Anda sendiri: "
+                         "agentloadout set-pin --reset")
+
+
+def create_first(new: str, before=None, by: str = "web-wizard") -> int:
+    """First PIN only (the web wizard): refuses when any PIN record exists, without counting a wrong PIN
+    (set_pin(new, None) would, and five calls would lock the owner out). The file is created with O_EXCL
+    under the lock, so of two concurrent calls exactly one wins. `before()` runs under the same lock just
+    before the write (the wizard consumes its one-time code there); when it raises, nothing is written."""
+    if not valid_format(new):
+        raise PinError(f"PIN harus {MIN_DIGITS}–{MAX_DIGITS} digit angka.")
+    with _threads, filelock.exclusive(lock_file()):
+        if pin_file().exists():
+            raise PinAlreadySet()
+        if before:
+            before()
+        gen = _fresh_gen()
+        text = json.dumps(_record(new, by, gen, None))
+        try:
+            fd = os.open(pin_file(), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            raise PinAlreadySet() from None
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        return gen
+
+
 def reset_pin(new: str, by: str = "cli-reset") -> int:
     """Forgotten PIN: replace it without the old one. Works on a missing, locked or broken record.
     The caller (CLI) checks the terminal and agent markers; plans.revoke_approved() follows."""

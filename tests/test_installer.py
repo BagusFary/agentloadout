@@ -118,7 +118,7 @@ def test_install_rerun_uninstall_and_purge(tmp_path, served):  # noqa: F811
     assert "Agent Loadout 0.6.0 terpasang." in out and "server MCP di 1 agen" in out
     assert "Data di   : ~/.local/share/agentloadout" in out
     assert "uv tool update-shell" in out  # ~/.local/bin is not on this PATH
-    assert "agentloadout set-pin" in out and "(PIN belum dibuat, itu langkah 2)" in out
+    assert "agentloadout pin-code" in out and "(PIN belum dibuat, itu langkah 2)" in out  # no tty: no code here
     assert sorted(box.cursor()) == ["agentloadout", "github"]
     assert (box.data / "install.log").exists() and (box.data / "catalog.db").exists()
     (box.data / "plans").mkdir(exist_ok=True)

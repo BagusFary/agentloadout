@@ -4,6 +4,7 @@
                                                    register the Agent Loadout MCP server in your harnesses
   agentloadout uninstall [--yes]                   remove it again (your config backups stay)
   agentloadout set-pin [--reset]                   set, change or reset the approval PIN (human, own terminal)
+  agentloadout pin-code                            one-time code for creating the first PIN on the local web page
   agentloadout set-password [--reset | --off]      web UI password, needed to open it from a phone (human)
   agentloadout set-token [--from-env|--clear|--test]  GitHub token (raises the API limit; never in chat)
   agentloadout upgrade [--check] [--to vX.Y.Z] [--yes] [--pre]   upgrade Agent Loadout itself (uv tool installs)
@@ -194,14 +195,78 @@ def cmd_setup(a):
     _offer_password(a)
     print("\nSelesai. Buka ulang harness-mu, lalu minta agen: \"cari MCP untuk postgres di Agent Loadout\".")
     if not pin.is_set():
-        print("Sebelum persetujuan pertama, PENGGUNA (bukan agen) menjalankan di terminalnya sendiri:\n"
-              "  agentloadout set-pin")
+        _first_pin_hint()
     if config.github_token():
         print("Katalog diambil otomatis saat pertama dipakai (dengan token: sekitar 5–10 menit).")
     else:
         print("Katalog diambil otomatis saat pertama dipakai. Tanpa token GitHub, data awal muncul dalam beberapa menit,\n"
               "lalu item yang belum diperiksa dilengkapi bertahap (batas 60 request/jam). Lihat README.")
     print(f"Data: {paths.home()}   Web lokal: agentloadout ui")
+    return 0
+
+
+def _web_port() -> int:
+    from . import config
+    from .web import server
+    ui = server.read_ui()
+    return int(ui["port"]) if ui and ui.get("port") else int(config.web()["port"])
+
+
+def _code_refusal() -> str | None:
+    """Why a one-time PIN code may not be shown here: it is for human eyes on a terminal only."""
+    from . import peerproc, pin
+    if not peerproc.supported():
+        return "Wizard PIN di web baru tersedia di Linux. Buat PIN di terminal Anda sendiri: agentloadout set-pin"
+    found = pin.agent_markers()
+    if found:
+        return ("pin-code ditolak: perintah ini berjalan di dalam agen (" + ", ".join(found) + "). Hanya pengguna yang "
+                "boleh melihat kode ini, di terminalnya sendiri di luar agen.")
+    if not sys.stdout.isatty():
+        return "pin-code hanya mencetak kode ke terminal, tidak ke file, pipe, atau log. Jalankan langsung di terminal."
+    return None
+
+
+def _first_pin_hint():
+    """End of `setup` without a PIN: on Linux in the user's own terminal, a one-time code for the web wizard."""
+    from . import pin, setup_code
+    port = _web_port()
+    why = _code_refusal()
+    if why is None:
+        try:
+            code = setup_code.new()
+        except pin.PinAlreadySet:
+            return
+        print(f"\nBuat PIN persetujuan (PENGGUNA, bukan agen): buka http://127.0.0.1:{port} di browser komputer ini,\n"
+              f"lalu masukkan kode ini: {code[:4]} {code[4:]}  (berlaku 30 menit, sekali pakai; kode baru: agentloadout pin-code)\n"
+              "Web belum berjalan? Jalankan: agentloadout ui")
+        return
+    from . import peerproc
+    if peerproc.supported():
+        print("\nSebelum persetujuan pertama, PENGGUNA (bukan agen) membuat PIN: jalankan `agentloadout pin-code` di\n"
+              f"terminalnya sendiri lalu buka http://127.0.0.1:{port}, atau jalankan `agentloadout set-pin`.")
+    else:
+        print("Sebelum persetujuan pertama, PENGGUNA (bukan agen) menjalankan di terminalnya sendiri:\n"
+              "  agentloadout set-pin")
+
+
+def cmd_pin_code(a):
+    """A new one-time code for the first-PIN web wizard, printed to this terminal only (never logged)."""
+    from . import pin, setup_code
+    why = _code_refusal()
+    if why:
+        print(why, file=sys.stderr)
+        return 2
+    try:
+        code = setup_code.new()
+    except pin.PinAlreadySet as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    if a.bare:  # the installer prints its own text around it
+        print(f"{code[:4]} {code[4:]}")
+        return 0
+    print(f"Kode untuk membuat PIN di web: {code[:4]} {code[4:]}")
+    print("Berlaku 30 menit, sekali pakai. Jangan berikan kode ini ke agen AI atau orang lain.")
+    print(f"Buka http://127.0.0.1:{_web_port()} di browser komputer ini. Web belum berjalan? Jalankan: agentloadout ui")
     return 0
 
 
@@ -554,6 +619,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--yes", "-y", action="store_true")
     p = sub.add_parser("set-pin", help="set or change the approval PIN (in your own terminal, not through an agent)")
     p.add_argument("--reset", action="store_true", help="forgot the PIN: set a new one without the old (type RESET)")
+    p = sub.add_parser("pin-code", help="one-time code for creating the first PIN on the local web page (your own terminal)")
+    p.add_argument("--bare", action="store_true", help=argparse.SUPPRESS)
     p = sub.add_parser("set-password", help="set the web UI password (needed to open the web UI from a phone)")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--reset", action="store_true", help="forgot the password: set a new one, log out every device")
@@ -618,6 +685,8 @@ def _dispatch(a, ap) -> int:
         return cmd_uninstall(a)
     if a.cmd == "set-pin":
         return cmd_set_pin(a)
+    if a.cmd == "pin-code":
+        return cmd_pin_code(a)
     if a.cmd == "upgrade":
         from . import selfupdate
         return selfupdate.upgrade(to=a.to, pre=a.pre, yes=a.yes, force_insecure=a.force_insecure, check_only=a.check)

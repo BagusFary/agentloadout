@@ -260,11 +260,21 @@ print_summary() {
   say ""
   say "$(paint 1 "Langkah berikutnya")"
   say "  1. Restart aplikasi agen Anda (tutup lalu buka lagi $HARN)."
-  # T3 (wizard PIN di web): setelah wizard masuk, ganti langkah 2 dengan teks SPEC:
-  #   "Buat PIN persetujuan: buka http://127.0.0.1:$_port di browser komputer ini."
-  #   "(Web belum berjalan? Jalankan: agentloadout ui)"
-  say "  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):"
-  say "       agentloadout set-pin"
+  _pinwarn=$(printf '%s\n' "$DOCTOR" | grep -c '^ *PERINGATAN *PIN ')
+  if [ "$_pinwarn" = 0 ]; then
+    say "  2. PIN persetujuan sudah dibuat."
+  elif [ "$(uname -s)" = Linux ]; then
+    # The one-time code goes straight to this terminal (pin-code refuses a pipe, file or agent): never to $LOG.
+    say "  2. Buat PIN persetujuan: buka http://127.0.0.1:$_port di browser komputer ini,"
+    say "     lalu masukkan kode sekali pakai ini (berlaku 30 menit):"
+    printf '       '
+    "$AL" pin-code --bare </dev/null 2>/dev/null ||
+      say "(kode belum bisa dibuat di sini; jalankan sendiri di terminal Anda: agentloadout pin-code)"
+    say "     Web belum berjalan? Jalankan: agentloadout ui"
+  else
+    say "  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):"
+    say "       agentloadout set-pin"
+  fi
   say "  3. Minta agen: \"cari MCP server untuk ...\" di katalog."
   if [ -n "$_openbot" ]; then
     say ""
@@ -278,7 +288,6 @@ print_summary() {
   _rest=${_counts#* }
   _warn=${_rest%% *}
   _fail=${_rest#* }
-  _pinwarn=$(printf '%s\n' "$DOCTOR" | grep -c '^ *PERINGATAN *PIN ')
   if [ -z "$_counts" ] || [ "$_fail" != 0 ] || [ "$_warn" -gt "$_pinwarn" ]; then
     say "$DOCTOR"   # a problem besides the missing PIN: the full doctor output, one fix per line
   elif [ "$_pinwarn" != 0 ]; then

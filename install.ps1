@@ -295,9 +295,8 @@ function Invoke-AgentLoadoutInstaller {
         Write-Host ''
         Say 'Langkah berikutnya' 'White'
         Write-Host "  1. Restart aplikasi agen Anda (tutup lalu buka lagi $harn)."
-        # T3 (wizard PIN di web): setelah wizard masuk, ganti langkah 2 dengan teks SPEC:
-        #   "Buat PIN persetujuan: buka http://127.0.0.1:<port> di browser komputer ini."
-        #   (Windows tetap memakai set-pin bila wizard hanya untuk Linux, keputusan K2.)
+        # The first-PIN web wizard (and `agentloadout pin-code`) is Linux only: it needs /proc to check
+        # the requesting process. Windows keeps set-pin in the user's own terminal.
         Write-Host '  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):'
         Write-Host '       agentloadout set-pin'
         Write-Host '  3. Minta agen: "cari MCP server untuk ..." di katalog.'

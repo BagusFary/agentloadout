@@ -186,19 +186,22 @@ class Sandbox:
     def set_password(self, pw: str):
         self.py(f"from agentloadout import web_password; web_password.set_password({pw!r}, None)")
 
-    def ui(self, *args, extra_env=None, drop=()):
-        return UI(self, args, extra_env, drop)
+    def ui(self, *args, extra_env=None, drop=(), boot=None):
+        """boot: Python run in the UI process before `ui` starts (tests patch a module there, e.g. peerproc)."""
+        return UI(self, args, extra_env, drop, boot)
 
 
 class UI:
     """`agentloadout ui` of a sandbox, with a raw HTTP client that can send any Host / proxy header."""
 
-    def __init__(self, sb, args=(), extra_env=None, drop=()):
+    def __init__(self, sb, args=(), extra_env=None, drop=(), boot=None):
         self.sb = sb
         self.log = sb.root / f"ui-{time.time_ns()}.log"
         env = {k: v for k, v in {**sb.env, **(extra_env or {})}.items() if k not in drop}
-        self.proc = subprocess.Popen([sys.executable, "-m", "agentloadout.cli", "ui", *args], env=env,
-                                     stdout=open(self.log, "w"), stderr=subprocess.STDOUT)
+        cmd = [sys.executable, "-m", "agentloadout.cli", "ui", *args]
+        if boot:
+            cmd = [sys.executable, "-c", f"{boot}\nfrom agentloadout.cli import main\nmain(['ui', *{list(args)!r}])"]
+        self.proc = subprocess.Popen(cmd, env=env, stdout=open(self.log, "w"), stderr=subprocess.STDOUT)
         _UIS.append(self)
         self.port = None
         for _ in range(150):

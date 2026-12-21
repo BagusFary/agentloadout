@@ -14,6 +14,11 @@ security settings) are allowed for local requests and for logged-in sessions tha
 Funnel requests; approving a plan always needs the approval PIN. Identity headers such as
 Tailscale-User-Login grant nothing. A raw TCP tunnel (ssh -R, `tailscale serve --tcp`) passes bytes
 unchanged and can look local: do not use one.
+
+The first-PIN wizard (/api/setup/state, /api/setup/pin) is stricter than everything else: Linux only,
+exactly http://127.0.0.1:<port>, no PIN yet, the page's own headers, a single-use page token, a
+requester process without agent markers (peerproc, weak) and the one-time code from the user's terminal
+(setup_code, the real safeguard). Changing a PIN stays `agentloadout set-pin --reset`.
 """
 import errno
 import gzip
@@ -26,7 +31,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from .. import config, db, paths, pin, web_password
+from .. import config, db, paths, peerproc, pin, setup_code, web_password
 from . import auth
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -324,6 +329,76 @@ class Handler(BaseHTTPRequestHandler):
                                          auth.make_cookie(self.https()))
         return self.send_json(404, {"error": "not found"})
 
+    # ------------------------------------------------------------------ first-PIN wizard (rework T3)
+    def setup_refusal(self, post: bool) -> tuple[str, str] | None:
+        """(reason, message) when this request may not use the wizard, None when it may. Fail closed:
+        Linux, pure http://127.0.0.1:<port> (no proxy, Tailscale or Funnel header), no PIN yet, the web UI's
+        own headers (X-Agentloadout, Origin, Sec-Fetch-Site) and a requester process without agent markers.
+        The page token, the terminal code and the rate limit are checked by the POST handler."""
+        port = self.server.server_address[1]
+        if not peerproc.supported():
+            return "unsupported", "Wizard PIN di web baru tersedia di Linux. Buat PIN di terminal Anda sendiri: agentloadout set-pin"
+        if self.scope() != "local" or (self.headers.get("Host") or "").strip().lower() != f"127.0.0.1:{port}":
+            return "not_local", (f"PIN pertama hanya bisa dibuat dari komputer ini lewat http://127.0.0.1:{port}, bukan lewat "
+                                 "jaringan, Tailscale, atau tunnel. Atau di terminal Anda sendiri: agentloadout set-pin")
+        if pin.is_set():
+            return "pin_set", "PIN persetujuan sudah dibuat. Untuk menggantinya: agentloadout set-pin --reset"
+        origin = self.headers.get("Origin")
+        if (self.headers.get("X-Agentloadout") != "1" or self.headers.get("Sec-Fetch-Site") != "same-origin"
+                or (origin is not None or post) and origin != f"http://127.0.0.1:{port}"):
+            return "expired", "Halaman ini kedaluwarsa atau tidak dibuka dari Agent Loadout. Muat ulang halaman."
+        who = peerproc.verdict(self.client_address[1], port)
+        if who != "ok":
+            return "agent", ("Permintaan ini datang dari program agen AI atau dari program yang tidak bisa dipastikan. "
+                             "Buka halaman ini di browser biasa Anda, atau buat PIN di terminal: agentloadout set-pin")
+        return None
+
+    def handle_setup_state(self):
+        refused = self.setup_refusal(post=False)
+        out = {"available": refused is None, "reason": refused[0] if refused else None,
+               "message": refused[1] if refused else None, "port": self.server.server_address[1]}
+        if refused is None:
+            out.update(page_token=PAGE_TOKENS.issue(), code=setup_code.state(), pin_min=pin.MIN_DIGITS,
+                       pin_max=pin.MAX_DIGITS)
+        return self.send_json(200, out)
+
+    def handle_setup_pin(self):
+        def fail(code, reason, message, **extra):
+            if self.setup_refusal(post=True) is None:  # still allowed: a fresh token for the next try
+                extra["page_token"] = PAGE_TOKENS.issue()
+            return self.send_json(code, {"error": message, "reason": reason, **extra})
+        refused = self.setup_refusal(post=True)
+        if refused:
+            return self.send_json(409 if refused[0] == "pin_set" else 403, {"error": refused[1], "reason": refused[0]})
+        if not SETUP_LIMIT.allow():
+            return self.send_json(429, {"error": "Terlalu banyak percobaan. Coba lagi dalam satu menit.", "reason": "rate"})
+        try:
+            body = self.read_json(2000)
+        except ValueError:
+            return self.send_json(400, {"error": "body terlalu besar atau bukan JSON", "reason": "body"})
+        if not isinstance(body, dict):
+            return self.send_json(400, {"error": "body bukan objek JSON", "reason": "body"})
+        token, code, new, again = (body.get(k) for k in ("page_token", "code", "pin", "confirm"))
+        body.clear()
+        if not PAGE_TOKENS.take(token):
+            return fail(403, "expired", "Halaman ini kedaluwarsa. Muat ulang halaman.")
+        if not isinstance(new, str) or not pin.valid_format(new):
+            return fail(400, "pin_format", f"PIN harus {pin.MIN_DIGITS}–{pin.MAX_DIGITS} digit angka.")
+        if again is not None and again != new:
+            return fail(400, "pin_mismatch", "Kedua PIN tidak sama.")
+        try:
+            pin.create_first(new, before=lambda: setup_code.consume_locked(code))
+        except pin.PinAlreadySet as e:
+            return self.send_json(409, {"error": str(e), "reason": "pin_set"})
+        except setup_code.WrongCode as e:
+            return fail(403, e.reason, str(e), left=e.left)
+        except setup_code.CodeError as e:
+            return fail(429 if isinstance(e, setup_code.CodeLocked) else 403, e.reason, str(e))
+        except pin.PinError as e:
+            return fail(400, "pin_format", str(e))
+        st = pin.status()
+        return self.send_json(201, {"ok": True, "set_by": st.get("set_by"), "set_at": st.get("set_at")})
+
     # ------------------------------------------------------------------ GitHub token settings
     def token_allowed(self) -> str | None:
         """None when this request may manage the token, else the reason (K1: laptop, or a logged-in HTTPS
@@ -429,6 +504,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, out)
         if not self.gate(path):
             return
+        if path == "/api/setup/state":  # before the login check: the wizard has its own, stricter conditions
+            return self.handle_setup_state()
         if path == "/login":
             return self.send_body(200, auth.login_page(), "text/html; charset=utf-8")
         if path == "/logout":
@@ -497,6 +574,8 @@ class Handler(BaseHTTPRequestHandler):
             if result == "ok":
                 return self.redirect("/", auth.make_cookie(self.https()))
             return self.send_body(401, auth.login_page("Password salah."), "text/html; charset=utf-8")
+        if path == "/api/setup/pin":
+            return self.handle_setup_pin()
         if not self.authed():
             return self.send_json(401, {"error": "perlu login"})
         if path.startswith("/api/") and not self.safe_origin():
@@ -553,6 +632,36 @@ class RateLimit:
 
 
 TEST_LIMIT = RateLimit(10, 60)
+SETUP_LIMIT = RateLimit(10, 60)  # wizard PIN posts; the code itself locks after 5 wrong tries
+
+
+class PageTokens:
+    """Single-use tokens that /api/setup/state hands to the wizard page; a POST must bring one back."""
+
+    def __init__(self, ttl=30 * 60, cap=50):
+        import threading
+        self.ttl, self.cap, self.items, self.lock = ttl, cap, {}, threading.Lock()
+
+    def issue(self) -> str:
+        import secrets
+        tok = secrets.token_urlsafe(32)
+        now = time.time()
+        with self.lock:
+            self.items = {k: t for k, t in self.items.items() if t > now}
+            while len(self.items) >= self.cap:
+                self.items.pop(next(iter(self.items)))
+            self.items[tok] = now + self.ttl
+        return tok
+
+    def take(self, tok) -> bool:
+        if not isinstance(tok, str) or not tok:
+            return False
+        with self.lock:
+            exp = self.items.pop(tok, None)
+        return bool(exp and exp > time.time())
+
+
+PAGE_TOKENS = PageTokens()
 LAST_REQUEST = [0.0]
 INSTANCE = [""]
 PORT_TRIES = 10
