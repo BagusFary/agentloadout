@@ -50,8 +50,9 @@ def test_running_follows_the_lock_not_the_progress_meta(sb, web):
 
 
 def test_killed_worker_is_not_running(sb, web):
-    code = ("import sys, time\nsys.argv = ['x']\nfrom agentloadout import refresh, collector\n"
-            "collector.main = lambda: time.sleep(60)\nrefresh.run_locked(source='cli', backup=False)")
+    code = ("import sys, time\nsys.argv = ['x']\nfrom agentloadout import refresh, collector, snapshot\n"
+            "collector.main = snapshot.update = lambda: time.sleep(60)\n"  # whichever update path the run takes
+            "refresh.run_locked(source='cli', backup=False)")
     p = subprocess.Popen([sys.executable, "-c", code], env=sb.env)
     try:
         for _ in range(50):
@@ -113,14 +114,18 @@ def test_failure_is_visible_sanitized_and_never_called_updated(sb, web):
 
 
 def test_sigterm_is_recorded(sb, web):
-    code = ("import time\nfrom agentloadout import refresh, collector\n"
-            "def slow():\n    try:\n        time.sleep(60)\n    except BaseException:\n        raise\n"
-            "collector.main = slow\nrefresh.run_locked(source='routine', backup=False)")
+    # Both update paths are slowed down (since T1 a filled catalog without a token takes the snapshot path,
+    # not the collector), and SIGTERM is sent only once the run is inside it, so the signal handler is set.
+    inside = sb.root / "refresh-inside"
+    code = ("import time\nfrom pathlib import Path\nfrom agentloadout import refresh, collector, snapshot\n"
+            f"def slow():\n    Path({str(inside)!r}).touch()\n    time.sleep(60)\n"
+            "collector.main = slow\nsnapshot.update = slow\nrefresh.run_locked(source='routine', backup=False)")
     p = subprocess.Popen([sys.executable, "-c", code], env=sb.env)
-    for _ in range(50):
-        if status(web)["running"]:
+    for _ in range(100):
+        if inside.exists():
             break
         time.sleep(0.1)
+    assert inside.exists() and status(web)["running"]
     p.send_signal(signal.SIGTERM)
     p.wait(10)
     s = status(web)
