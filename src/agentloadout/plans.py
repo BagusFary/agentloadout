@@ -257,7 +257,9 @@ def apply(plan_id: str) -> dict:
         if not repo.exists():
             from .inspect_repo import _clone
             _clone(p["item_id"], repo)
-        src = repo / p["skill"]["path"] if p["skill"]["path"] != "." else repo
+        src = (repo / p["skill"]["path"]).resolve()
+        if not src.is_relative_to(repo.resolve()):
+            raise PermissionError("folder skill berada di luar repo; rencana dibatalkan")
     for ch in p["changes"]:
         try:
             if ch["harness"] == "openbot":

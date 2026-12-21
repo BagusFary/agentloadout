@@ -204,6 +204,9 @@ def check_token(cfg: dict, online: dict | None) -> dict:
 
 
 def check_github(online: dict) -> dict:
+    if online.get("status") in (403, 429):  # reached, but the hourly quota (often the anonymous one) is used up
+        return _line(WARN, "GitHub", f"terhubung, tapi kuota habis (HTTP {online['status']})",
+                     "tunggu sekitar 1 jam, atau pasang token: agentloadout set-token")
     if online.get("ok") is None:
         return _line(WARN, "GitHub", "tidak bisa dihubungi", "periksa koneksi internet, lalu: agentloadout doctor --online")
     core = online.get("core") or {}

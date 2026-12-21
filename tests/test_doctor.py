@@ -148,6 +148,12 @@ def test_offline_by_default(sb):
     assert "PERINGATAN  GitHub          tidak bisa dihubungi" in out
 
 
+def test_quota_exhausted_is_not_offline():
+    from agentloadout import doctor
+    line_ = doctor.check_github({"ok": None, "status": 403, "error": "GitHub menjawab HTTP 403"})
+    assert line_["status"] == doctor.WARN and "kuota habis" in line_["detail"] and "tidak bisa" not in line_["detail"]
+
+
 def test_stale_and_broken_catalog(sb):
     db = sb.catalog()
     old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).isoformat()

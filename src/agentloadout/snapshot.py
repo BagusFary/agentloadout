@@ -52,8 +52,11 @@ HISTORY_DAYS = 8
 TIMEOUT = 20
 DEFAULT_URL = "https://github.com/BagusFary/agentloadout/releases/download/catalog-latest/catalog-manifest.json"
 MANIFEST_NAME = "catalog-manifest.json"
+MAX_DROP = 0.20  # CI: refuse to publish when the item count falls more than this vs the last snapshot
+MAX_UNCHECKED = 0.50  # CI: refuse to publish when more items than this were not fully checked
 
-FILE_RE = re.compile(r"catalog-\d{4}-\d{2}-\d{2}\.json\.gz")
+# date and UTC time (HHMM): a second run on the same day never replaces a file an older manifest points to
+FILE_RE = re.compile(r"catalog-\d{4}-\d{2}-\d{2}-\d{4}\.json\.gz")
 FULL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?")
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -143,6 +146,14 @@ def _dictlist(v, name, keys, count=200, limit=20000):
     return out
 
 
+def _safe_path(p) -> bool:
+    """A skill folder inside the repo: "." or a relative POSIX path, never absolute, a drive, "\\" or "..".
+    plans.apply() also checks the resolved folder stays inside the clone."""
+    return isinstance(p, str) and (p == "." or (
+        p != "" and not p.startswith("/") and "\\" not in p and "\0" not in p
+        and not re.match(r"[A-Za-z]:", p) and ".." not in p.split("/")))
+
+
 def clean_item(raw) -> dict:
     """One validated item with only known columns; list columns as Python lists. Raises SnapshotError."""
     if not isinstance(raw, dict):
@@ -184,11 +195,13 @@ def clean_item(raw) -> dict:
     it["archived"] = it["archived"] or 0
     it["checked"] = 0 if it["checked"] == 0 else 1
     it["topics"] = _strlist(raw.get("topics"), "topics", 100, 100)
-    it["skill_paths"] = _strlist(raw.get("skill_paths"), "skill_paths", 500, 200)
+    # an unsafe skill path is dropped (not the whole snapshot): one odd repo must not block the catalog
+    it["skill_paths"] = [p for p in _strlist(raw.get("skill_paths"), "skill_paths", 500, 200) if _safe_path(p)]
     it["sources"] = _strlist(raw.get("sources"), "sources", 300, 50)
     it["install"] = _dictlist(raw.get("install"), "install", ("client", "lang", "snippet"), 20)
     it["env_vars"] = _dictlist(raw.get("env_vars"), "env_vars", ("name", "secret", "description"), 100, 2000)
-    it["skills"] = _dictlist(raw.get("skills"), "skills", ("path", "name", "description"), 200, 2000)
+    it["skills"] = [s for s in _dictlist(raw.get("skills"), "skills", ("path", "name", "description"), 200, 2000)
+                    if _safe_path(s["path"])]
     if not isinstance(raw.get("risks") or [], list) or len(raw.get("risks") or []) > 50:
         raise SnapshotError("kolom risks tidak valid")
     risks = []
@@ -314,7 +327,8 @@ def _allowed(url: str) -> bool:
 
 class _Redirects(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _allowed(newurl):
+        # loopback http is only for the URL we were given (tests, env); a server may never send us there
+        if urllib.parse.urlsplit(newurl).scheme != "https":
             raise SnapshotError("pengalihan ke alamat yang tidak aman ditolak")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -354,6 +368,8 @@ def download(url: str, max_age_days: float | None = MAX_AGE_DAYS, known_sha: str
     snap = parse(blob, max_age_days)
     if len(snap["items"]) != manifest["items"]:
         raise SnapshotError("jumlah item tidak cocok dengan manifest")
+    if _when(manifest["generated_at"], "waktu pembuatan di manifest") != _when(snap["generated_at"], "waktu"):
+        raise SnapshotError("waktu pembuatan di manifest tidak cocok dengan snapshot")
     return manifest, snap
 
 
@@ -392,7 +408,7 @@ def import_snapshot(con, snap: dict, *, origin: str = "", sha256: str = "", file
         con.executemany("INSERT OR REPLACE INTO star_snapshots(id, day, stars) VALUES(?,?,?)", snap["star_snapshots"])
         db.set_meta(con, "last_run", run)
         db.set_meta(con, "snapshot", {"sha256": sha256, "file": file, "generated_at": snap["generated_at"],
-                                      "imported_at": now})
+                                      "imported_at": now, "items": len(items)})
         db.set_meta(con, "progress", {"running": False, "step": 4, "steps": 4, "label": "Selesai", "at": now,
                                       "source": origin or "cli"})
         db.set_meta(con, "last_error", None)
@@ -457,6 +473,17 @@ def export(con, now: dt.datetime | None = None) -> dict:
             "star_snapshots": stars}
 
 
+def publish_check(data: dict, base_items: int | None) -> str | None:
+    """CI gate before publishing: why this export looks broken (vs the last snapshot), or None."""
+    n = len(data["items"])
+    unchecked = sum(1 for it in data["items"] if it.get("checked") == 0)
+    if base_items and n < base_items * (1 - MAX_DROP):
+        return f"jumlah item turun dari {base_items} ke {n} (lebih dari {MAX_DROP:.0%})"
+    if unchecked > n * MAX_UNCHECKED:
+        return f"{unchecked} dari {n} item belum diperiksa (lebih dari {MAX_UNCHECKED:.0%})"
+    return None
+
+
 def write(data: dict, outdir) -> dict:
     """Write the dated data file and the manifest (validated first, so CI never publishes a bad file)."""
     raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
@@ -464,7 +491,8 @@ def write(data: dict, outdir) -> dict:
     snap = parse(blob)  # the exact checks a client runs
     out = Path(outdir)
     out.mkdir(parents=True, exist_ok=True)
-    name = f"catalog-{data['generated_at'][:10]}.json.gz"
+    made = dt.datetime.fromisoformat(data["generated_at"]).astimezone(dt.timezone.utc)
+    name = made.strftime("catalog-%Y-%m-%d-%H%M.json.gz")
     (out / name).write_bytes(blob)
     manifest = {"format": FORMAT, "generated_at": data["generated_at"], "file": name,
                 "sha256": hashlib.sha256(blob).hexdigest(), "bytes": len(blob), "items": len(snap["items"]),
@@ -490,7 +518,12 @@ def main(argv=None) -> int:
             print("snapshot export hanya dijalankan di GitHub Actions (workflow catalog.yml)", file=sys.stderr)
             return 2
         con = db.connect()
-        m = write(export(con), a.out)
+        data = export(con)
+        why = publish_check(data, (db.get_meta(con, "snapshot") or {}).get("items"))
+        if why:
+            print(f"snapshot tidak diterbitkan: {why}", file=sys.stderr)
+            return 1
+        m = write(data, a.out)
         print(json.dumps(m))
         return 0
     try:

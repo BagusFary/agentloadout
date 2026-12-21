@@ -7,16 +7,19 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 ## [Unreleased]
 
 ### Added
-- `agentloadout doctor [--online]`: checks uv, every detected harness (MCP server registered with the current path), the guide skill, the approval PIN, the GitHub token (only whether it exists and its source, never the value), catalog age (old after 7 days) and the web port, with one `Perbaiki:` line per problem. Read-only (creates no file), offline by default, ASCII output, no color with `NO_COLOR`; exit 1 only when a check fails (a missing PIN is a warning).
+- `agentloadout doctor [--online]`: checks uv, every detected harness (MCP server registered with the current path), the guide skill, the approval PIN, the GitHub token (only whether it exists and its source, never the value), catalog age (old after 7 days) and the web port, with one `Perbaiki:` line per problem (GitHub answering 403/429 with `--online` is shown as an exhausted quota, not as offline). Read-only (creates no file), offline by default, ASCII output, no color with `NO_COLOR`; exit 1 only when a check fails (a missing PIN is a warning).
 - Ready-made catalog (snapshot): a new install fills the catalog in seconds from a JSON snapshot instead of
   fetching every repository from GitHub. The download (manifest, then the dated file, then its sha256) is
   validated strictly (size limits, chunked unpacking, GitHub URLs only, known kinds and risk codes, format
-  version, at most 7 days old) and imported in one transaction that keeps install history and translations.
+  version, at most 7 days old, manifest time equal to the file's, redirects only to https, skill paths that
+  could leave the repository dropped) and imported in one transaction that keeps install history and translations.
   The first `search_catalog` on an empty catalog waits up to 15 s for it. New settings `[catalog] source =
   auto|snapshot|github` and `snapshot_url` (env `AGENTLOADOUT_SNAPSHOT_URL`).
 - `.github/workflows/catalog.yml`: daily (and manual) CI job that builds the snapshot from a full collector run
   on top of the last published one and publishes it on the `catalog-latest` prerelease (data file first,
-  manifest last, 3 older files kept). It publishes nothing unless the repository variable
+  manifest last, 3 older files kept; file names carry the UTC time and a published file is never replaced).
+  It refuses to publish when the item count drops more than 20% against the last snapshot or more than half
+  of the items are unchecked. It publishes nothing unless the repository variable
   `CATALOG_PUBLISH` is `1`; it never runs for pull requests.
 - One-line installers: `install.sh` (Linux, macOS; `curl -fsSL …/install.sh | sh`) and `install.ps1`
   (Windows, experimental). They check that git really runs, install uv with the official Astral installer
@@ -32,6 +35,7 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   the snapshot instead of running the collector, so the anonymous 60 requests/hour no longer turn items back
   into "belum diperiksa". The collector stays the fallback for an empty catalog and runs as before with a token
   once the catalog has data. An existing catalog is re-checked at most once an hour.
+- Applying a skill plan refuses a skill folder that resolves outside the cloned repository.
 - Collector: a repository whose details could not be fetched is kept as "belum diperiksa" (completed by the
   next run) instead of being dropped; in CI (`AGENTLOADOUT_REUSE_UNCHANGED=1`) unchanged repositories are
   reused even with a token.

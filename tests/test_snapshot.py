@@ -110,6 +110,16 @@ def test_labels_and_links_come_from_our_own_rules():
     assert it["homepage"] is None and "extra_column" not in it
 
 
+def test_unsafe_skill_paths_are_dropped():
+    bad = ["../../../.ssh", "/home/x/.ssh", "a/../../b", "..", "C:/Users/x", "c:x", "a\\b", "", "a\0b"]
+    good = [".", "skills/pdf", "a..b/c"]
+    d = snap_data()
+    d["items"][0].update(skill_paths=bad + good,
+                         skills=[{"path": p, "name": "n", "description": ""} for p in bad + good] + [{"name": "no path"}])
+    it = S.parse(gz(d))["items"][0]
+    assert it["skill_paths"] == good and [s["path"] for s in it["skills"]] == good
+
+
 def test_risk_list_matches_the_collector():
     from agentloadout import collector
     for code, label, level, *_ in collector.RISKS:
@@ -120,10 +130,10 @@ def test_risk_list_matches_the_collector():
 
 
 def test_manifest_checks():
-    m = {"format": 1, "generated_at": "2026-12-21T00:00:00+00:00", "file": "catalog-2026-12-21.json.gz",
+    m = {"format": 1, "generated_at": "2026-12-21T00:00:00+00:00", "file": "catalog-2026-12-21-0217.json.gz",
          "sha256": "0" * 64, "bytes": 10, "items": 3, "min_client": "0.6.0"}
     assert S.check_manifest(dict(m))
-    for bad, message in ((dict(m, file="../../etc/passwd"), "nama file"), (dict(m, format=9), "lebih baru"),
+    for bad, message in ((dict(m, file="../../etc/passwd"), "nama file"), (dict(m, file="catalog-2026-12-21.json.gz"), "nama file"), (dict(m, format=9), "lebih baru"),
                          (dict(m, bytes=S.MAX_GZ + 1), "bytes"), (dict(m, min_client="99.0"), "99.0")):
         with pytest.raises(S.SnapshotError, match=message):
             S.check_manifest(bad)
@@ -169,6 +179,41 @@ def test_download_checks_sha256(served):
         S.download(url)
 
 
+def test_manifest_time_must_match_the_snapshot(served):
+    root, url = served
+    publish(root, snap_data())
+    f = root / "catalog-latest" / S.MANIFEST_NAME
+    m = json.loads(f.read_text())
+    assert re.fullmatch(r"catalog-\d{4}-\d{2}-\d{2}-\d{4}\.json\.gz", m["file"])  # S2: date + UTC time
+    f.write_text(json.dumps(dict(m, generated_at="2026-01-01T00:00:00+00:00")))
+    with pytest.raises(S.SnapshotError, match="waktu pembuatan di manifest tidak cocok"):
+        S.download(url)
+
+
+def test_redirect_must_be_https():
+    hits = []
+
+    class Hop(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/local")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hop)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(S.SnapshotError, match="pengalihan"):
+            S.fetch(f"http://127.0.0.1:{srv.server_address[1]}/catalog-manifest.json", 1000)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert hits == ["/catalog-manifest.json"]  # the loopback http target was never requested
+
+
 # ------------------------------------------------------------------ import
 def test_import_replaces_items_and_keeps_user_tables(tmp_path, monkeypatch):
     from agentloadout import db
@@ -204,6 +249,27 @@ def test_import_replaces_items_and_keeps_user_tables(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         S.import_snapshot(con, other)
     assert [r[0] for r in con.execute("SELECT id FROM items ORDER BY id")] == ids
+
+
+def test_ci_refuses_to_publish_a_broken_export(tmp_path, monkeypatch):
+    from agentloadout import db
+    monkeypatch.setenv("AGENTLOADOUT_HOME", str(tmp_path / "al"))
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    con = db.connect()
+    S.import_snapshot(con, S.parse(gz(snap_data(n=10))))  # yesterday's snapshot: 10 items
+    con.execute("DELETE FROM items WHERE id IN ('acme/repo-0', 'acme/repo-1', 'acme/repo-2')")
+    con.commit()
+    out = tmp_path / "dist"
+    assert S.main(["export", "--out", str(out)]) == 1 and not out.exists()  # 10 -> 7 items: more than 20%
+    con.execute("DELETE FROM items WHERE id = 'acme/repo-3'")
+    con.execute("UPDATE meta SET value = json_set(value, '$.items', 6) WHERE key = 'snapshot'")
+    con.execute("UPDATE items SET checked = 0 WHERE id IN ('acme/repo-4', 'acme/repo-5', 'acme/repo-6', 'acme/repo-7')")
+    con.commit()
+    assert S.main(["export", "--out", str(out)]) == 1 and not out.exists()  # 4 of 6 unchecked
+    con.execute("UPDATE items SET checked = 1 WHERE id = 'acme/repo-4'")
+    con.commit()
+    con.close()
+    assert S.main(["export", "--out", str(out)]) == 0 and len(list(out.glob("catalog-*.json.gz"))) == 1
 
 
 def test_export_only_runs_in_github_actions(tmp_path, monkeypatch):
@@ -374,4 +440,5 @@ def test_workflow_publishes_nothing_without_the_variable():
     assert "if: vars.CATALOG_PUBLISH == '1'" in pub
     assert pub.index("upload catalog-latest \"$data\"") < pub.index("upload catalog-latest dist/catalog-manifest.json")
     assert "--prerelease" in pub and "--latest=false" in pub and "tail -n +5" in pub
+    assert 'upload catalog-latest "$data"\n' in pub  # S2: the data file is never replaced (no --clobber)
     assert "AGENTLOADOUT_REUSE_UNCHANGED: \"1\"" in jobs["collect"] and "--allow-stale" in jobs["collect"]

@@ -97,8 +97,12 @@ def _wait_for_catalog(seconds: float = SNAPSHOT_WAIT) -> bool:
     import time
     deadline = time.time() + seconds
     while time.time() < deadline:
-        if db.connect().execute("SELECT COUNT(*) FROM items").fetchone()[0]:
-            return True
+        con = db.connect()
+        try:
+            if con.execute("SELECT COUNT(*) FROM items").fetchone()[0]:
+                return True
+        finally:
+            con.close()
         if not refresh.running():
             return False
         time.sleep(0.3)

@@ -44,7 +44,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.CATALOG_TOKEN || secrets.GITHUB_TOKEN }}
           AGENTLOADOUT_REUSE_UNCHANGED: "1"
         run: uv run --no-dev python -m agentloadout.collector
-      - name: Export snapshot
+      - name: Export snapshot (refused when items drop > 20% or > 50% are unchecked)
         run: uv run --no-dev python -m agentloadout.snapshot export --out dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
@@ -79,10 +79,11 @@ jobs:
               --notes "Data katalog Agent Loadout, dibuat otomatis setiap hari. Bukan rilis program."
           fi
           gh release edit catalog-latest --prerelease --latest=false
-          gh release upload catalog-latest "$data" --clobber
+          # never --clobber the data file: an older manifest may still point to it (names carry the time)
+          gh release upload catalog-latest "$data"
           # the manifest goes last: clients only see the new file once it is complete
           gh release upload catalog-latest dist/catalog-manifest.json --clobber
           # keep the current file and the 3 before it
           gh release view catalog-latest --json assets --jq '.assets[].name' \
-            | grep -E '^catalog-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json\.gz$' | sort -r | tail -n +5 \
+            | grep -E '^catalog-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}\.json\.gz$' | sort -r | tail -n +5 \
             | while read -r old; do gh release delete-asset catalog-latest "$old" --yes; done
