@@ -17,6 +17,12 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
   `/proc`) whose environment or ancestors carry agent markers, but that check is weak (an agent can start a
   browser without them): the terminal code is the real safeguard. The PIN is written with `O_EXCL` under the
   PIN lock, so two requests at once create one PIN. Changing a PIN stays `agentloadout set-pin --reset`.
+- First-PIN web wizard, page (`/setup`, and `/` on the first local run): four steps (Kode, Buat PIN, Token
+  GitHub optional with Lewati, Selesai) with every error, lock and expiry state, plus "not available" screens
+  for network access, an existing PIN and a refused requester. `http://localhost:<port>/` is sent to
+  `127.0.0.1` while no PIN exists; once a PIN exists `/` is the catalog again. The code, PIN and token are
+  never kept in the address, browser storage or page text, the PIN has no "show" button and the saved token
+  is not shown back. Light and dark theme, 390 px phones, keyboard and screen-reader labels.
 - `agentloadout pin-code`: prints a new one-time code for the wizard, only to a terminal (not to a pipe, file
   or log) and not inside an agent. `setup` prints one at its end on Linux when no PIN exists, and
   `install.sh` shows one in its final summary (never in `install.log`). macOS and Windows keep `set-pin`.

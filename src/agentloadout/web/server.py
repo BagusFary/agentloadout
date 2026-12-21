@@ -592,6 +592,13 @@ class Handler(BaseHTTPRequestHandler):
             meta["openbot_webhook"] = meta["install_enabled"]      # legacy OpenBot buttons need the webhook
             return self.send_json(200, {"items": items, "meta": meta})
         rel = "index.html" if path in ("/", "") else path.lstrip("/")
+        if path == "/setup":  # the wizard page itself; /api/setup/* decides whether it may be used
+            rel = "setup.html"
+        elif rel == "index.html" and self.scope() == "local" and peerproc.supported() and not pin.is_set():
+            port = self.server.server_address[1]
+            if (self.headers.get("Host") or "").strip().lower() != f"127.0.0.1:{port}":
+                return self.redirect(f"http://127.0.0.1:{port}/")  # localhost or [::1]: the wizard needs 127.0.0.1
+            rel = "setup.html"  # first run on this computer: the wizard instead of the catalog
         full = os.path.abspath(os.path.join(WEB, rel))
         if not full.startswith(WEB + os.sep) or not os.path.isfile(full):
             return self.send_body(404, b"Not found", "text/plain")

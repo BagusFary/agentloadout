@@ -397,3 +397,28 @@ def test_pin_code_prints_only_to_a_human_terminal(sb):
     sb.set_pin(PIN)
     rc, out = sb.pty("pin-code")
     assert rc == 1 and "PIN sudah dibuat, kode tidak diperlukan." in out and "set-pin --reset" in out
+
+
+# ------------------------------------------------------------------ the wizard page (frontend)
+def test_root_serves_the_wizard_only_on_first_local_run(sb, wiz):
+    first = wiz.request("GET", "/")
+    assert first["status"] == 200 and 'src="/setup.js"' in first["text"]
+    moved = wiz.request("GET", "/", host=f"localhost:{wiz.port}")
+    assert moved["status"] == 303 and moved["headers"]["location"] == f"http://127.0.0.1:{wiz.port}/"
+    assert 'src="/setup.js"' in wiz.request("GET", "/setup")["text"]
+    for name in ("setup.js", "setup.css"):
+        assert wiz.request("GET", f"/{name}")["status"] == 200
+    sb.set_pin("13572468")
+    after = wiz.request("GET", "/")
+    assert after["status"] == 200 and "setup.js" not in after["text"] and "app.js" in after["text"]
+    assert 'src="/setup.js"' in wiz.request("GET", "/setup")["text"]  # shows "PIN sudah dibuat" from the API
+
+
+def test_wizard_page_keeps_secrets_out_of_storage_and_screen():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "src/agentloadout/web/static/setup.js").read_text()
+    for bad in ("localStorage", "sessionStorage", "history.", "location.hash", "location.search", "console.",
+                "last4", "Tampilkan", "tampilkan PIN", "document.cookie"):
+        assert bad not in js, bad
+    assert all(ord(c) < 0x2000 or c in "·" for c in js), "no emoji or unusual symbols"
+    assert 'type="password"' in js and "autocomplete=\"new-password\"" in js

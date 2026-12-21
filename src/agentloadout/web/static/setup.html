@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#05070d" media="(prefers-color-scheme: dark)">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>Penyiapan · Agent Loadout</title>
+<script>
+  (function () {
+    var t = "auto";
+    try { t = localStorage.getItem("katalog-theme") || "auto"; } catch (e) {}
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/setup.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+<main class="wz-page"><div id="wz" class="wz" aria-live="off"><p class="lead">Memuat penyiapan...</p></div></main>
+<div id="toast" class="toast glass" role="status" aria-live="polite" aria-atomic="true"></div>
+<script src="/setup.js"></script>
+</body>
+</html>
