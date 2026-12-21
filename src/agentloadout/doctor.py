@@ -164,7 +164,7 @@ def check_pin(port: int) -> dict:
     from . import pin
     f = paths.home_dir() / "approval_pin.json"
     if not f.exists():
-        fix = (f"buka http://127.0.0.1:{port} di browser komputer ini, masukkan kode dari `agentloadout pin-code`"
+        fix = (f"agentloadout pin-code, lalu buka http://127.0.0.1:{port}"
                if sys.platform.startswith("linux") else "jalankan di terminal Anda sendiri: agentloadout set-pin")
         return _line(WARN, "PIN", "belum dibuat, rencana belum bisa disetujui", fix)
     try:

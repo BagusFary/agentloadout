@@ -34,10 +34,24 @@ def token(ui) -> str:
     return r["json"]["page_token"]
 
 
-def post(ui, code, pin_value=PIN, headers=None, host=None, tok=None, **extra):
-    body = {"page_token": tok if tok is not None else token(ui), "code": code, "pin": pin_value,
-            "confirm": pin_value, **extra}
-    return ui.request("POST", "/api/setup/pin", headers=page(ui) if headers is None else headers, body=body, host=host)
+def send(ui, path, body, headers=None, host=None, tok=None):
+    body = {"page_token": tok if tok is not None else token(ui), **body}
+    return ui.request("POST", path, headers=page(ui) if headers is None else headers, body=body, host=host)
+
+
+def code_step(ui, code, **kw):
+    return send(ui, "/api/setup/code", {"code": code}, **kw)
+
+
+def pin_step(ui, session, pin_value=PIN, confirm=None, **kw):
+    return send(ui, "/api/setup/pin", {"session": session, "pin": pin_value,
+                                       "confirm": pin_value if confirm is None else confirm}, **kw)
+
+
+def open_session(sb, ui) -> str:
+    r = code_step(ui, new_code(sb))
+    assert r["status"] == 200 and r["json"]["session"] and r["json"]["page_token"], r["json"]
+    return r["json"]["session"]
 
 
 @pytest.fixture
@@ -162,19 +176,20 @@ def test_wizard_creates_the_pin_once_and_leaks_nothing(sb, wiz):
     assert st["available"] and st["code"] == "none" and st["pin_min"] == 8 and st["pin_max"] == 32
     code = new_code(sb)
     assert state(wiz)["json"]["code"] == "active"
-    r = post(wiz, f"{code[:4]} {code[4:]}")
+    r = code_step(wiz, f"{code[:4]} {code[4:]}")
+    assert r["status"] == 200 and code not in r["text"] and not code_file(sb).exists()
+    session = r["json"]["session"]
+    r = pin_step(wiz, session)
     assert r["status"] == 201 and r["json"]["ok"] and r["json"]["set_by"] == "web-wizard", r["json"]
-    assert PIN not in r["text"] and code not in r["text"]
-    assert not code_file(sb).exists()
+    assert PIN not in r["text"]
     sb.py(f"from agentloadout import pin\nassert pin.verify({PIN!r})")
     after = state(wiz)["json"]
     assert not after["available"] and after["reason"] == "pin_set" and "page_token" not in after
-    again = post(wiz, code, tok="x")
+    again = pin_step(wiz, session, tok="x")
     assert again["status"] == 409 and again["json"]["reason"] == "pin_set"
     log = wiz.output()
-    assert PIN not in log and code not in log
-    out = sb.cli("doctor").stdout
-    assert "sudah dibuat lewat wizard web" in out
+    assert PIN not in log and code not in log and session not in log
+    assert "sudah dibuat lewat wizard web" in sb.cli("doctor").stdout
 
 
 # ------------------------------------------------------------------ web wizard: every gate refuses
@@ -186,6 +201,7 @@ def test_wizard_creates_the_pin_once_and_leaks_nothing(sb, wiz):
     ("tailscale user", None, {"Tailscale-User-Login": "x@example.com"}),
 ])
 def test_wizard_refuses_anything_not_pure_local(sb, wiz, name, host, headers):
+    session = open_session(sb, wiz)
     code = new_code(sb)
     h = {**page(wiz), **(headers or {})}
     hst = host.format(port=wiz.port) if host else None
@@ -193,9 +209,9 @@ def test_wizard_refuses_anything_not_pure_local(sb, wiz, name, host, headers):
     # the general gate (login for non-local requests) may refuse first; either way no wizard, no token
     assert "page_token" not in st["text"], name
     assert st["status"] != 200 or (not st["json"]["available"] and st["json"]["reason"] == "not_local"), name
-    r = post(wiz, code, headers=h, host=hst, tok="x")
-    assert r["status"] in (401, 403) and r["status"] != 201, name
-    assert r["status"] != 403 or (r["json"] or {}).get("reason", "not_local") == "not_local", name
+    for r in (code_step(wiz, code, headers=h, host=hst, tok="x"), pin_step(wiz, session, headers=h, host=hst, tok="x")):
+        assert r["status"] in (401, 403), name
+        assert r["status"] != 403 or (r["json"] or {}).get("reason", "not_local") == "not_local", name
     assert not pin_file(sb).exists() and json.loads(code_file(sb).read_text())["fails"] == 0
 
 
@@ -205,107 +221,150 @@ def test_wizard_refuses_anything_not_pure_local(sb, wiz, name, host, headers):
     (None, {"Sec-Fetch-Site": "cross-site"}), (None, {"Sec-Fetch-Site": "none"}),
 ])
 def test_wizard_refuses_requests_not_from_its_own_page(sb, wiz, drop, change):
+    session = open_session(sb, wiz)
     code = new_code(sb)
     h = page(wiz)
     if drop:
         h.pop(drop)
     for k, v in (change or {}).items():
         h[k] = v.format(port=wiz.port)
-    body = {"page_token": token(wiz), "code": code, "pin": PIN, "confirm": PIN}
-    if drop == "X-Agentloadout":  # UI.request adds it to every body: send the bytes ourselves
-        import http.client
-        c = http.client.HTTPConnection("127.0.0.1", wiz.port, timeout=30)
-        c.request("POST", "/api/setup/pin", body=json.dumps(body), headers={**h, "Content-Type": "application/json"})
-        resp = c.getresponse()
-        status, reason = resp.status, json.loads(resp.read())["reason"]
-        c.close()
-    else:
-        r = wiz.request("POST", "/api/setup/pin", headers=h, body=body)
-        status, reason = r["status"], r["json"]["reason"]
-    assert (status, reason) == (403, "expired")
+    for path, extra in (("/api/setup/code", {"code": code}), ("/api/setup/pin", {"session": session, "pin": PIN})):
+        body = {"page_token": token(wiz), **extra}
+        if drop == "X-Agentloadout":  # UI.request adds it to every body: send the bytes ourselves
+            import http.client
+            c = http.client.HTTPConnection("127.0.0.1", wiz.port, timeout=30)
+            c.request("POST", path, body=json.dumps(body), headers={**h, "Content-Type": "application/json"})
+            resp = c.getresponse()
+            status, reason = resp.status, json.loads(resp.read())["reason"]
+            c.close()
+        else:
+            r = wiz.request("POST", path, headers=h, body=body)
+            status, reason = r["status"], r["json"]["reason"]
+        assert (status, reason) == (403, "expired"), path
     assert not pin_file(sb).exists() and json.loads(code_file(sb).read_text())["fails"] == 0
 
 
 def test_wizard_needs_a_fresh_page_token(sb, wiz):
     code = new_code(sb)
-    for tok in ("", "made-up", None):
-        r = post(wiz, code, tok=tok if tok is not None else 0)
+    for tok in ("", "made-up", 0):
+        r = code_step(wiz, code, tok=tok)
         assert r["status"] == 403 and r["json"]["reason"] == "expired"
     tok = token(wiz)
-    r = post(wiz, "00000000" if code != "00000000" else "11111111", tok=tok)
+    r = code_step(wiz, "00000000" if code != "00000000" else "11111111", tok=tok)
     assert r["json"]["reason"] == "code_wrong"
-    r = post(wiz, code, tok=tok)  # the same page token twice
+    r = code_step(wiz, code, tok=tok)  # the same page token twice
     assert r["status"] == 403 and r["json"]["reason"] == "expired"
-    assert not pin_file(sb).exists()
+    assert json.loads(code_file(sb).read_text())["fails"] == 1
 
 
-def test_wizard_refuses_missing_wrong_expired_and_locked_codes(sb, wiz):
-    r = post(wiz, "12345678")
-    assert r["status"] == 403 and r["json"]["reason"] == "code_missing"
+def test_wizard_code_step_refuses_missing_wrong_expired_and_locked_codes(sb, wiz):
+    r = code_step(wiz, "12345678")
+    assert r["status"] == 403 and r["json"]["reason"] == "code_gone"
     code = new_code(sb)
     wrong = "00000000" if code != "00000000" else "11111111"
-    r = post(wiz, "")
+    for bad in ("", "abcd-efgh"):  # format errors are not tries (N11); 10 POSTs a minute are allowed
+        r = code_step(wiz, bad)
+        assert r["status"] == 400 and r["json"]["reason"] == "code_format" and "page_token" in r["json"]
+    assert json.loads(code_file(sb).read_text())["fails"] == 0
+    r = code_step(wiz, wrong)
     assert r["status"] == 403 and r["json"]["reason"] == "code_wrong" and r["json"]["left"] == 4
     assert "page_token" in r["json"]  # still allowed: the next try gets a fresh token
     for _ in range(3):
-        assert post(wiz, wrong)["json"]["reason"] == "code_wrong"
-    r = post(wiz, wrong)
+        assert code_step(wiz, wrong)["json"]["reason"] == "code_wrong"
+    r = code_step(wiz, wrong)
     assert r["status"] == 429 and r["json"]["reason"] == "code_locked"
-    r = post(wiz, code)
+    r = code_step(wiz, code)
     assert r["status"] == 429 and r["json"]["reason"] == "code_locked"
     assert state(wiz)["json"]["code"] == "locked" and not pin_file(sb).exists()
 
 
-def test_wizard_refuses_an_expired_code_and_bad_pins_do_not_use_it(sb):
+def test_wizard_expired_or_used_codes_get_one_answer(sb):
     sb.catalog()
     wiz = sb.ui(boot=OK_BOOT)
     code = new_code(sb)
-    r = post(wiz, code, pin_value="1234")
-    assert r["status"] == 400 and r["json"]["reason"] == "pin_format"
-    r = post(wiz, code, confirm="13572468")
-    assert r["status"] == 400 and r["json"]["reason"] == "pin_mismatch"
-    assert json.loads(code_file(sb).read_text())["fails"] == 0  # not a code try
     rec = json.loads(code_file(sb).read_text())
     rec["expires_at"] = time.time() - 1
     code_file(sb).write_text(json.dumps(rec))
-    r = post(wiz, code)
-    assert r["status"] == 403 and r["json"]["reason"] == "code_expired" and not pin_file(sb).exists()
+    expired = code_step(wiz, code)
+    code = new_code(sb)
+    assert code_step(wiz, code)["status"] == 200
+    used = code_step(wiz, code)
+    for r in (expired, used):
+        assert r["status"] == 403 and r["json"]["reason"] == "code_gone"
+    assert expired["json"]["error"] == used["json"]["error"]
+
+
+def test_wizard_pin_step_needs_a_live_session_and_bad_pins_keep_it(sb, wiz):
+    for bad in ("", "made-up", None):
+        r = pin_step(wiz, bad)
+        assert r["status"] == 403 and r["json"]["reason"] == "session_expired"
+    session = open_session(sb, wiz)
+    r = pin_step(wiz, session, pin_value="1234")
+    assert r["status"] == 400 and r["json"]["reason"] == "pin_format"
+    r = pin_step(wiz, session, confirm="13572468")
+    assert r["status"] == 400 and r["json"]["reason"] == "pin_mismatch"
+    assert pin_step(wiz, session)["status"] == 201  # the session survived both mistakes
+
+
+def test_wizard_session_ends_with_the_code(sb):
+    """A session lives only until its code would have expired."""
+    sb.catalog()
+    wiz = sb.ui(boot=OK_BOOT)
+    code = new_code(sb)
+    rec = json.loads(code_file(sb).read_text())
+    rec["expires_at"] = time.time() + 2
+    code_file(sb).write_text(json.dumps(rec))
+    r = code_step(wiz, code)
+    assert r["status"] == 200
+    time.sleep(2.5)
+    r = pin_step(wiz, r["json"]["session"])
+    assert r["status"] == 403 and r["json"]["reason"] == "session_expired" and not pin_file(sb).exists()
 
 
 def test_wizard_refuses_when_a_pin_exists(sb, wiz):
+    session = open_session(sb, wiz)
     code = new_code(sb)
     sb.set_pin("13572468")
     st = state(wiz)["json"]
     assert not st["available"] and st["reason"] == "pin_set"
-    r = post(wiz, code, tok="x")
-    assert r["status"] == 409 and r["json"]["reason"] == "pin_set"
+    for r in (code_step(wiz, code, tok="x"), pin_step(wiz, session, tok="x")):
+        assert r["status"] == 409 and r["json"]["reason"] == "pin_set"
     sb.py("from agentloadout import pin\nassert pin.verify('13572468')")
+
+
+def _at_once(*calls):
+    out = [None] * len(calls)
+
+    def go(i):
+        out[i] = calls[i]()
+    ts = [threading.Thread(target=go, args=(i,)) for i in range(len(calls))]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    return out
 
 
 def test_two_posts_at_once_only_one_wins(sb, wiz):
     code = new_code(sb)
     toks = [token(wiz), token(wiz)]
+    out = _at_once(lambda: code_step(wiz, code, tok=toks[0]), lambda: code_step(wiz, code, tok=toks[1]))
+    assert sorted(r["status"] for r in out) == [200, 403], [r["json"] for r in out]
+    session = next(r for r in out if r["status"] == 200)["json"]["session"]
     pins = ["11112222", "33334444"]
-    out = [None, None]
-
-    def go(i):
-        out[i] = post(wiz, code, pin_value=pins[i], tok=toks[i])
-    ts = [threading.Thread(target=go, args=(i,)) for i in (0, 1)]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join()
-    statuses = sorted(r["status"] for r in out)
+    toks = [token(wiz), token(wiz)]
+    out = _at_once(lambda: pin_step(wiz, session, pin_value=pins[0], tok=toks[0]),
+                   lambda: pin_step(wiz, session, pin_value=pins[1], tok=toks[1]))
+    statuses = [r["status"] for r in out]
     assert statuses.count(201) == 1, [r["json"] for r in out]
     loser = next(r for r in out if r["status"] != 201)
-    assert loser["json"]["reason"] in ("pin_set", "code_missing")
-    winner = pins[[r["status"] for r in out].index(201)]
-    sb.py(f"from agentloadout import pin\nassert pin.verify({winner!r})")
+    assert loser["json"]["reason"] in ("pin_set", "session_expired")
+    sb.py(f"from agentloadout import pin\nassert pin.verify({pins[statuses.index(201)]!r})")
 
 
 def test_wizard_rate_limit(sb, wiz):
     new_code(sb)
-    seen = [post(wiz, "1234-5678", pin_value="1")["status"] for _ in range(11)]
+    seen = [code_step(wiz, "123")["status"] for _ in range(11)]
     assert seen[:10] == [400] * 10 and seen[10] == 429
 
 
@@ -320,21 +379,21 @@ def test_wizard_refuses_agents_unknown_requesters_and_other_systems(sb, boot, re
     code = new_code(sb) if reason != "unsupported" else "12345678"
     st = state(ui)["json"]
     assert not st["available"] and st["reason"] == reason and "page_token" not in st
-    r = post(ui, code, tok="x")
-    assert r["status"] == 403 and r["json"]["reason"] == reason and not pin_file(sb).exists()
+    for r in (code_step(ui, code, tok="x"), pin_step(ui, "x", tok="x")):
+        assert r["status"] == 403 and r["json"]["reason"] == reason and not pin_file(sb).exists()
 
 
 # ------------------------------------------------------------------ agentloadout pin-code
 def test_pin_code_prints_only_to_a_human_terminal(sb):
     r = sb.cli("pin-code")  # captured stdout: a pipe, like a log
-    assert r.returncode == 2 and "terminal" in r.stderr and not code_file(sb).exists()
+    assert r.returncode == 1 and "terminal interaktif" in r.stderr and not code_file(sb).exists()
     rc, out = sb.pty("pin-code", extra_env={"AI_AGENT": "1"})
-    assert rc == 2 and "AI_AGENT" in out and not code_file(sb).exists()
+    assert rc == 1 and "AI_AGENT" in out and not code_file(sb).exists()
     rc, out = sb.pty("pin-code")
-    assert rc == 0 and "Kode untuk membuat PIN di web: " in out, out
-    shown = out.split("Kode untuk membuat PIN di web: ")[1][:9].replace(" ", "")
+    assert rc == 0 and "Kode penyiapan PIN: " in out, out
+    shown = out.split("Kode penyiapan PIN: ")[1][:9].replace(" ", "")
     assert shown.isdigit() and shown not in code_file(sb).read_text()
-    assert f"http://127.0.0.1:{sb.port}" in out
+    assert f"http://127.0.0.1:{sb.port}" in out and "Berlaku sampai " in out
     sb.set_pin(PIN)
     rc, out = sb.pty("pin-code")
-    assert rc == 1 and "set-pin --reset" in out
+    assert rc == 1 and "PIN sudah dibuat, kode tidak diperlukan." in out and "set-pin --reset" in out

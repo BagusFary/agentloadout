@@ -262,15 +262,23 @@ print_summary() {
   say "  1. Restart aplikasi agen Anda (tutup lalu buka lagi $HARN)."
   _pinwarn=$(printf '%s\n' "$DOCTOR" | grep -c '^ *PERINGATAN *PIN ')
   if [ "$_pinwarn" = 0 ]; then
-    say "  2. PIN persetujuan sudah dibuat."
+    say "  2. PIN persetujuan sudah ada."
   elif [ "$(uname -s)" = Linux ]; then
     # The one-time code goes straight to this terminal (pin-code refuses a pipe, file or agent): never to $LOG.
-    say "  2. Buat PIN persetujuan: buka http://127.0.0.1:$_port di browser komputer ini,"
-    say "     lalu masukkan kode sekali pakai ini (berlaku 30 menit):"
-    printf '       '
-    "$AL" pin-code --bare </dev/null 2>/dev/null ||
-      say "(kode belum bisa dibuat di sini; jalankan sendiri di terminal Anda: agentloadout pin-code)"
-    say "     Web belum berjalan? Jalankan: agentloadout ui"
+    say "  2. Buat PIN persetujuan di browser komputer ini:"
+    say "       Alamat : http://127.0.0.1:$_port"
+    if [ -t 1 ]; then  # pin-code writes the code itself, straight to the terminal (never captured)
+      printf '       Kode   : '
+      if "$AL" pin-code --bare </dev/null 2>/dev/null; then
+        log "kode penyiapan PIN dicetak ke terminal (tidak dicatat)"
+      else
+        say "(belum bisa dibuat di sini) Buat kode di terminal Anda: agentloadout pin-code"
+      fi
+    else
+      say "       Buat kode di terminal Anda: agentloadout pin-code"
+    fi
+    say "     Kode habis? Jalankan: agentloadout pin-code   Web mati? Jalankan: agentloadout ui"
+    say "     Kode ini hanya untuk Anda. Jangan berikan ke agen AI atau orang lain."
   else
     say "  2. Buat PIN persetujuan di terminal Anda sendiri (bukan lewat agen):"
     say "       agentloadout set-pin"

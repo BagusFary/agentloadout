@@ -60,7 +60,7 @@ def test_fresh_home_creates_nothing_and_fails(sb):
     assert line(out, "uv").startswith("  OK  ")
     assert "GAGAL       Agen AI" in out and "tidak ada agen AI yang terdeteksi" in out
     assert "PERINGATAN  PIN             belum dibuat, rencana belum bisa disetujui" in out
-    assert f"              Perbaiki: buka http://127.0.0.1:{sb.port} di browser komputer ini" in out
+    assert f"              Perbaiki: agentloadout pin-code, lalu buka http://127.0.0.1:{sb.port}" in out
     assert "OK          Token GitHub    tidak ada (opsional, katalog tetap lengkap)" in out
     assert "GAGAL       Katalog" in out and f"OK          Port web        {sb.port} bebas" in out
     assert out.rstrip().endswith("Setelah memperbaiki, jalankan lagi: agentloadout doctor")

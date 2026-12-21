@@ -7,8 +7,9 @@ versions follow `vMAJOR.MINOR.PATCH` git tags. `agentloadout upgrade` shows the 
 ## [Unreleased]
 
 ### Added
-- First-PIN web wizard, backend (Linux only): `GET /api/setup/state` and `POST /api/setup/pin` create the
-  first approval PIN (`set_by` `web-wizard`, shown by `doctor` and `where`) only over exactly
+- First-PIN web wizard, backend (Linux only): `GET /api/setup/state`, `POST /api/setup/code` (the terminal
+  code opens a setup session that ends when the code would have expired; a malformed code is not counted)
+  and `POST /api/setup/pin` create the first approval PIN (`set_by` `web-wizard`, shown by `doctor` and `where`) only over exactly
   `http://127.0.0.1:<port>` (no proxy, Tailscale or Funnel header), while no PIN exists, with the page's own
   headers (`X-Agentloadout`, `Origin`, `Sec-Fetch-Site: same-origin`), a single-use page token, a rate limit
   and a one-time 8-digit code from the user's terminal. The code is stored as a scrypt hash (0600), works once

@@ -102,9 +102,34 @@ def _read() -> dict | None:
     return rec
 
 
-def consume_locked(code) -> None:
-    """Check `code`; the caller holds the PIN lock (pin.create_first(before=...)). A right code is deleted
-    (single use); a wrong one is counted. Raises a CodeError unless the code is right."""
+class CodeFormat(CodeError):
+    reason = "code_format"
+
+    def __init__(self):
+        super().__init__("Kode terdiri dari 8 angka. Spasi boleh.")
+
+
+def check_format(code) -> str:
+    """The code without spaces or hyphens, or CodeFormat. A malformed code is not counted as a try."""
+    given = normalize(code)
+    if not re.fullmatch(rf"\d{{{DIGITS}}}", given):
+        raise CodeFormat()
+    return given
+
+
+def consume(code) -> float:
+    """Check `code` under the PIN lock while no PIN exists. Returns when the code would have expired (the
+    end of the setup session it opens). Raises pin.PinAlreadySet, CodeFormat or another CodeError."""
+    check_format(code)
+    with pin._threads, filelock.exclusive(pin.lock_file()):
+        if pin.pin_file().exists():
+            raise pin.PinAlreadySet()
+        return consume_locked(code)
+
+
+def consume_locked(code) -> float:
+    """Check `code`; the caller holds the PIN lock. A right code is deleted (single use) and its expiry
+    returned; a wrong one is counted. Raises a CodeError unless the code is right."""
     rec = _read()
     if rec is None:
         raise CodeMissing()
@@ -117,7 +142,7 @@ def consume_locked(code) -> None:
         _hash(given, bytes.fromhex(rec["salt"])), rec["hash"])
     if good:
         code_file().unlink(missing_ok=True)
-        return
+        return float(rec["expires_at"])
     rec["fails"] += 1
     paths.write_private(code_file(), json.dumps(rec))
     if rec["fails"] >= MAX_FAILS:

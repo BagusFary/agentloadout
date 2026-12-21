@@ -15,7 +15,7 @@ Funnel requests; approving a plan always needs the approval PIN. Identity header
 Tailscale-User-Login grant nothing. A raw TCP tunnel (ssh -R, `tailscale serve --tcp`) passes bytes
 unchanged and can look local: do not use one.
 
-The first-PIN wizard (/api/setup/state, /api/setup/pin) is stricter than everything else: Linux only,
+The first-PIN wizard (/api/setup/state, /code, /pin) is stricter than everything else: Linux only,
 exactly http://127.0.0.1:<port>, no PIN yet, the page's own headers, a single-use page token, a
 requester process without agent markers (peerproc, weak) and the one-time code from the user's terminal
 (setup_code, the real safeguard). Changing a PIN stays `agentloadout set-pin --reset`.
@@ -362,40 +362,84 @@ class Handler(BaseHTTPRequestHandler):
                        pin_max=pin.MAX_DIGITS)
         return self.send_json(200, out)
 
-    def handle_setup_pin(self):
-        def fail(code, reason, message, **extra):
-            if self.setup_refusal(post=True) is None:  # still allowed: a fresh token for the next try
-                extra["page_token"] = PAGE_TOKENS.issue()
-            return self.send_json(code, {"error": message, "reason": reason, **extra})
+    def setup_fail(self, code, reason, message, **extra):
+        if self.setup_refusal(post=True) is None:  # still allowed: a fresh page token for the next try
+            extra["page_token"] = PAGE_TOKENS.issue()
+        return self.send_json(code, {"error": message, "reason": reason, **extra})
+
+    def setup_body(self):
+        """(body, None) for a wizard POST that passed the gates, the rate limit and the page token, or
+        (None, response already sent)."""
         refused = self.setup_refusal(post=True)
         if refused:
-            return self.send_json(409 if refused[0] == "pin_set" else 403, {"error": refused[1], "reason": refused[0]})
+            return None, self.send_json(409 if refused[0] == "pin_set" else 403,
+                                        {"error": refused[1], "reason": refused[0]})
         if not SETUP_LIMIT.allow():
-            return self.send_json(429, {"error": "Terlalu banyak percobaan. Coba lagi dalam satu menit.", "reason": "rate"})
+            return None, self.send_json(429, {"error": "Terlalu banyak percobaan. Coba lagi dalam satu menit.",
+                                              "reason": "rate"})
         try:
             body = self.read_json(2000)
         except ValueError:
-            return self.send_json(400, {"error": "body terlalu besar atau bukan JSON", "reason": "body"})
+            body = None
         if not isinstance(body, dict):
-            return self.send_json(400, {"error": "body bukan objek JSON", "reason": "body"})
-        token, code, new, again = (body.get(k) for k in ("page_token", "code", "pin", "confirm"))
+            return None, self.send_json(400, {"error": "body terlalu besar atau bukan JSON", "reason": "body"})
+        if not PAGE_TOKENS.take(body.pop("page_token", None)):
+            body.clear()
+            return None, self.setup_fail(403, "expired", "Halaman ini kedaluwarsa. Muat ulang halaman.")
+        return body, None
+
+    def handle_setup_code(self):
+        """Step 1: the one-time code from the terminal opens a setup session (until the code would have
+        expired). Only a well-formed code that reaches the server counts as a try."""
+        body, sent = self.setup_body()
+        if body is None:
+            return sent
+        code = body.pop("code", None)
         body.clear()
-        if not PAGE_TOKENS.take(token):
-            return fail(403, "expired", "Halaman ini kedaluwarsa. Muat ulang halaman.")
-        if not isinstance(new, str) or not pin.valid_format(new):
-            return fail(400, "pin_format", f"PIN harus {pin.MIN_DIGITS}–{pin.MAX_DIGITS} digit angka.")
-        if again is not None and again != new:
-            return fail(400, "pin_mismatch", "Kedua PIN tidak sama.")
         try:
-            pin.create_first(new, before=lambda: setup_code.consume_locked(code))
+            expires = setup_code.consume(code)
         except pin.PinAlreadySet as e:
             return self.send_json(409, {"error": str(e), "reason": "pin_set"})
+        except setup_code.CodeFormat as e:
+            return self.setup_fail(400, e.reason, str(e))
         except setup_code.WrongCode as e:
-            return fail(403, e.reason, str(e), left=e.left)
-        except setup_code.CodeError as e:
-            return fail(429 if isinstance(e, setup_code.CodeLocked) else 403, e.reason, str(e))
+            return self.setup_fail(403, e.reason, str(e), left=e.left)
+        except setup_code.CodeLocked as e:
+            return self.setup_fail(429, e.reason, str(e))
+        except setup_code.CodeError:  # missing, expired or used: one answer, the code's state stays private
+            return self.setup_fail(403, "code_gone", "Kode sudah tidak berlaku. Buat kode baru di terminal: "
+                                                      "agentloadout pin-code")
+        return self.send_json(200, {"ok": True, "session": SETUP_SESSIONS.issue(expires),
+                                    "page_token": PAGE_TOKENS.issue()})
+
+    def handle_setup_pin(self):
+        """Step 2: the first PIN, with a setup session from step 1. Single write (pin.create_first)."""
+        body, sent = self.setup_body()
+        if body is None:
+            return sent
+        session, new, again = (body.get(k) for k in ("session", "pin", "confirm"))
+        body.clear()
+        if not SETUP_SESSIONS.valid(session):
+            return self.setup_fail(403, "session_expired", "Sesi penyiapan berakhir. Jalankan agentloadout pin-code, "
+                                                            "lalu mulai lagi dari langkah 1.")
+        if not isinstance(new, str) or not pin.valid_format(new):
+            return self.setup_fail(400, "pin_format", f"PIN harus {pin.MIN_DIGITS}–{pin.MAX_DIGITS} digit angka.")
+        if again is not None and again != new:
+            return self.setup_fail(400, "pin_mismatch", "Kedua PIN tidak sama.")
+
+        def still_valid():
+            if not SETUP_SESSIONS.valid(session):
+                raise setup_code.CodeExpired()
+        try:
+            pin.create_first(new, before=still_valid)
+        except pin.PinAlreadySet as e:
+            return self.send_json(409, {"error": str(e), "reason": "pin_set"})
+        except setup_code.CodeError:
+            return self.setup_fail(403, "session_expired", "Sesi penyiapan berakhir. Jalankan agentloadout pin-code, "
+                                                            "lalu mulai lagi dari langkah 1.")
         except pin.PinError as e:
-            return fail(400, "pin_format", str(e))
+            return self.setup_fail(400, "pin_format", str(e))
+        SETUP_SESSIONS.take(session)
         st = pin.status()
         return self.send_json(201, {"ok": True, "set_by": st.get("set_by"), "set_at": st.get("set_at")})
 
@@ -574,6 +618,8 @@ class Handler(BaseHTTPRequestHandler):
             if result == "ok":
                 return self.redirect("/", auth.make_cookie(self.https()))
             return self.send_body(401, auth.login_page("Password salah."), "text/html; charset=utf-8")
+        if path == "/api/setup/code":
+            return self.handle_setup_code()
         if path == "/api/setup/pin":
             return self.handle_setup_pin()
         if not self.authed():
@@ -642,7 +688,7 @@ class PageTokens:
         import threading
         self.ttl, self.cap, self.items, self.lock = ttl, cap, {}, threading.Lock()
 
-    def issue(self) -> str:
+    def issue(self, expires: float | None = None) -> str:
         import secrets
         tok = secrets.token_urlsafe(32)
         now = time.time()
@@ -650,8 +696,15 @@ class PageTokens:
             self.items = {k: t for k, t in self.items.items() if t > now}
             while len(self.items) >= self.cap:
                 self.items.pop(next(iter(self.items)))
-            self.items[tok] = now + self.ttl
+            self.items[tok] = min(now + self.ttl, expires) if expires else now + self.ttl
         return tok
+
+    def valid(self, tok) -> bool:
+        if not isinstance(tok, str) or not tok:
+            return False
+        with self.lock:
+            exp = self.items.get(tok)
+        return bool(exp and exp > time.time())
 
     def take(self, tok) -> bool:
         if not isinstance(tok, str) or not tok:
@@ -662,6 +715,7 @@ class PageTokens:
 
 
 PAGE_TOKENS = PageTokens()
+SETUP_SESSIONS = PageTokens(cap=5)  # setup sessions opened by a right terminal code (step 1)
 LAST_REQUEST = [0.0]
 INSTANCE = [""]
 PORT_TRIES = 10
