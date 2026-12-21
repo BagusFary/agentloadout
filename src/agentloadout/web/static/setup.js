@@ -182,7 +182,7 @@ async function sendCode() {
     S.session = r.data.session; inp.value = "";
     return stepPin(true);
   }
-  if (BLOCKING.includes(why)) return blocked(why, r.data.error);
+  if (BLOCKING.includes(why)) return blocked(why);
   if (why === "code_wrong") {
     setErr(inp, `Kode salah. Sisa ${Number(r.data.left) || 0} kali percobaan sebelum kode dikunci.`);
     return inp.select();
@@ -245,12 +245,20 @@ async function sendPin() {
   if (S.step !== 2) return;
   const why = r.data.reason;
   if (r.status === 201) { S.session = null; return stepToken(); }
-  if (BLOCKING.includes(why)) return blocked(why, r.data.error);
-  if (why === "session_expired") { S.session = null; S.ended = true; setAlert(A.session()); return btn.focus(); }
+  if (BLOCKING.includes(why)) return blocked(why);
+  if (why === "session_expired") return sessionEnded(btn);
   if (why === "pin_format" || why === "pin_mismatch") return setErr(p1, r.data.error);
   if (why === "expired") { setAlert(A.stale()); return p1.focus(); }
   if (why === "rate" && r.data.error) { setAlert(A.text(r.data.error)); return p1.focus(); }
   setAlert(A.pinDown()); p1.focus();
+}
+
+function sessionEnded(btn) {   // K8: nothing left to fill in here, the only way on is step 1
+  S.session = null; S.ended = true;
+  document.querySelectorAll("#wz-form .field, #pin-rules").forEach(el => { el.hidden = true; });
+  btn.textContent = "Mulai lagi dari langkah 1";
+  setAlert(A.session());
+  btn.focus();
 }
 
 // ---- step 3: token (optional) --------------------------------------------------------------------------
@@ -326,7 +334,7 @@ function stepDone() {
 }
 
 // ---- not available -------------------------------------------------------------------------------------
-function blocked(reason, message) {
+function blocked(reason) {
   S.step = 9; S.session = null;
   const port = Number(S.port) || Number(location.port) || 8787;
   if (reason === "not_local") {
@@ -346,18 +354,27 @@ function blocked(reason, message) {
       <p class="foot">Reset membatalkan rencana yang sudah disetujui tapi belum dipasang. Agen tidak boleh menjalankan perintah ini untuk Anda.</p>
       <div class="actions one"><a class="btn plain" href="/">Buka katalog</a></div>`, "#wz-h");
   }
-  // unsupported system, agent requester or a stale page: the server's own explanation plus the terminal way
+  if (reason === "unsupported") {
+    return show("Tidak tersedia", `${brand}
+      <div class="big-ok big-lock" aria-hidden="true">${I.lock}</div>
+      <h2 id="wz-h" tabindex="-1">Penyiapan tidak tersedia di sini</h2>
+      <p class="lead">Penyiapan lewat browser belum tersedia di sistem ini. Buat PIN di terminal komputer ini:</p>
+      ${cmd("agentloadout set-pin")}
+      <div class="actions one"><a class="btn plain" href="/">Buka katalog</a></div>`, "#wz-h");
+  }
+  // an agent or unknown requester, and any other reason: fixed text, never the server's message
   show("Tidak tersedia", `${brand}
     <div class="big-ok big-lock" aria-hidden="true">${I.lock}</div>
     <h2 id="wz-h" tabindex="-1">Penyiapan tidak tersedia di sini</h2>
-    <p class="lead">${esc(message || "Muat ulang halaman ini dari komputer tempat Agent Loadout terpasang.")}</p>
+    <p class="lead">Halaman ini dibuka oleh program yang tidak bisa dipastikan sebagai browser Anda, misalnya browser di dalam aplikasi agen AI. Buka alamat ini di browser biasa Anda, atau buat PIN di terminal komputer ini:</p>
     ${cmd("agentloadout set-pin")}
+    <p class="foot">Bila layar ini tetap muncul, buka browser dari menu komputer, bukan dari tautan di aplikasi agen. Agen tidak boleh menjalankan perintah ini untuk Anda.</p>
     <div class="actions one"><a class="btn plain" href="/">Buka katalog</a></div>`, "#wz-h");
 }
 
 // ---- start ---------------------------------------------------------------------------------------------
 (async () => {
   const st = await loadState();
-  if (st && !st.available) return blocked(st.reason, st.message);
+  if (st && !st.available) return blocked(st.reason);
   stepCode();   // no answer yet: step 1 anyway; Lanjut shows K9 while the server stays silent
 })();

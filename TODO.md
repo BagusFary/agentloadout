@@ -18,6 +18,9 @@ Catatan: web hanya hidup selama laptop HomeLab Soulmate menyala.
 
 - [ ] Q3: tiap pasang ulang menambah cadangan mcp.json dan skill di `config-backups` walau isinya tidak berubah (2x pasang ulang = 6 file). Lewati cadangan bila isi sama, atau batasi jumlahnya.
 - [ ] Q4: doctor di akhir installer memeriksa port web default 8787. Di komputer yang sudah menjalankan Agent Loadout lain (mis. instance pribadi) doctor mengetuk web itu dan melaporkan "dipakai Agent Loadout (web berjalan)", padahal bukan milik instalasi ini. Pilihan: doctor membandingkan folder data web yang berjalan dengan folder datanya sendiri, atau installer memberi tahu port mana yang dicek.
+- [ ] Utang kontras seluruh aplikasi: teks putih tombol primer di atas `--accent` 4,01:1 (terang) dan
+  3,64:1 (gelap), di bawah 4,5:1 (axe color-contrast). Sama di katalog dan wizard karena dari token
+  global; diperbaiki sekali untuk semuanya, bukan di T3 (keputusan Mba Dinda, review UI T3).
 
 ## Catatan 13 Nov 2026 (malam)
 - 3: `scripts/sync_state.py` + routine harian membaca daftar MCP/skill OpenBot.

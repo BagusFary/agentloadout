@@ -471,3 +471,19 @@ def test_wizard_page_keeps_secrets_out_of_storage_and_screen():
         assert bad not in js, bad
     assert all(ord(c) < 0x2000 or c in "·" for c in js), "no emoji or unusual symbols"
     assert 'type="password"' in js and "autocomplete=\"new-password\"" in js
+
+
+def test_wizard_review_fixes_are_in_place():
+    """Dinda's UI review: readable muted text, Salin in ink, no outline on headings, K8 and fixed blocked texts."""
+    import re
+    from pathlib import Path
+    static = Path(__file__).resolve().parents[1] / "src/agentloadout/web/static"
+    css, js = (static / "setup.css").read_text(), (static / "setup.js").read_text()
+    assert "--wz-muted: color-mix(in srgb, var(--muted) 60%, var(--ink2))" in css
+    assert [r.split("{")[0].strip() for r in re.findall(r"[^}]*color: var\(--muted\)[^}]*}", css)] == \
+        [".field input::placeholder"]  # every other muted text uses --wz-muted
+    assert re.search(r"\.cmd button \{[^}]*color: var\(--ink\)", css)
+    assert ".wz h2:focus-visible { outline: none; }" in css
+    assert "Mulai lagi dari langkah 1" in js and "el.hidden = true" in js
+    assert "Penyiapan lewat browser belum tersedia di sistem ini." in js
+    assert "tidak bisa dipastikan sebagai browser Anda" in js and "esc(message" not in js

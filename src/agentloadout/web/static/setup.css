@@ -1,19 +1,19 @@
 /* First-run wizard (SPEC rework-install v1.1). Only tokens from style.css, no new ones. */
 body { min-height: 100vh; }
 .wz-page { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 56px 16px 40px; box-sizing: border-box; }
-.wz { width: 100%; max-width: 480px; border-radius: 24px; padding: 22px 22px 18px; background: var(--glass); box-sizing: border-box;
+.wz { --wz-muted: color-mix(in srgb, var(--muted) 60%, var(--ink2)); width: 100%; max-width: 480px; border-radius: 24px; padding: 22px 22px 18px; background: var(--glass); box-sizing: border-box;
   border: 1px solid var(--glass-line); box-shadow: var(--shadow); backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4); }
 .wz-brand { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ink2); margin: 0 0 14px; }
 .wz-brand svg { width: 20px; height: 20px; color: var(--accent); }
 .steps { display: flex; gap: 6px; margin: 0 0 16px; padding: 0; list-style: none; }
-.steps li { flex: 1; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.steps li { flex: 1; font-size: 12.5px; font-weight: 600; color: var(--wz-muted); }
 .steps li::before { content: ""; display: block; height: 4px; border-radius: 4px; background: var(--fill2); margin-bottom: 6px; }
 .steps li[aria-current="step"] { color: var(--ink); }
 .steps li[aria-current="step"]::before, .steps li.done::before { background: var(--accent); }
 .wz h2 { margin: 0 0 6px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
-.wz h2 .opt { font-weight: 600; color: var(--muted); }
+.wz h2 .opt { font-weight: 600; color: var(--wz-muted); }
 .wz h2:focus { outline: none; }
-.wz h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.wz h2:focus-visible { outline: none; }  /* a heading is not a control; the screen reader still announces it */
 .wz .lead { margin: 0 0 14px; font-size: 14.5px; line-height: 1.45; color: var(--ink2); }
 .wz .lead.small { font-size: 13.5px; }
 .human { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; margin: 0 0 16px;
@@ -28,11 +28,11 @@ body { min-height: 100vh; }
 .field input::placeholder { letter-spacing: normal; color: var(--muted); font-size: 14px; }
 .field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .field input[aria-invalid="true"] { border-color: var(--hi); background: color-mix(in srgb, var(--hi) 8%, var(--fill)); }
-.field .hint { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+.field .hint { margin: 6px 0 0; font-size: 12.5px; color: var(--wz-muted); line-height: 1.4; }
 .field .err { display: flex; gap: 6px; align-items: flex-start; margin: 6px 0 0; font-size: 13px; font-weight: 600; color: var(--hi-ink); line-height: 1.4; }
 .field .err svg { flex: none; width: 15px; height: 15px; margin-top: 1px; }
 .rules { list-style: none; margin: 2px 0 14px; padding: 0; display: grid; gap: 4px; }
-.rules li { display: flex; gap: 7px; align-items: center; font-size: 13px; color: var(--muted); }
+.rules li { display: flex; gap: 7px; align-items: center; font-size: 13px; color: var(--wz-muted); }
 .rules li svg { width: 15px; height: 15px; flex: none; }
 .rules li.met { color: var(--ok-ink); }
 .alert { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; margin: 0 0 14px;
@@ -49,12 +49,12 @@ body { min-height: 100vh; }
 .wz a.btn.primary { color: #fff; }
 .wz .btn:focus-visible, .wz a:focus-visible, .cmd button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wz .btn.busy { opacity: .75; cursor: progress; }
-.wz .foot { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.wz .foot { margin: 6px 0 0; font-size: 12.5px; color: var(--wz-muted); line-height: 1.45; }
 .wz code { white-space: nowrap; font: 600 12.5px ui-monospace, "SF Mono", Menlo, monospace; background: var(--code); padding: 1px 6px; border-radius: 6px; color: var(--ink); }
 .cmd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 10px; padding: 6px 6px 6px 12px;
   border-radius: 12px; background: var(--code); }
 .cmd code { background: none; padding: 0; font-size: 13.5px; white-space: normal; overflow-wrap: anywhere; }
-.cmd button { flex: none; border: 0; background: var(--fill); color: var(--accent); font-weight: 600; font-size: 13px; border-radius: 999px;
+.cmd button { flex: none; border: 0; background: var(--fill); color: var(--ink); font-weight: 600; font-size: 13px; border-radius: 999px;
   padding: 6px 14px; min-height: 44px; min-width: 64px; cursor: pointer; }
 .facts { list-style: none; margin: 0 0 14px; padding: 0; border-radius: 14px; background: var(--card); border: 1px solid var(--card-line); }
 .facts li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; font-size: 14px; color: var(--ink2); }
