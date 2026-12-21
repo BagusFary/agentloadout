@@ -15,6 +15,9 @@ Example config.toml:
 
     [catalog]
     refresh_hours = 24            # MCP server refreshes the catalog when older than this
+    # source = "auto"             # auto: ready-made snapshot without a token (collector only as a fallback for an
+    #                             # empty catalog), GitHub collector with a token | snapshot | github
+    # snapshot_url = ""           # manifest URL; default: catalog-latest release (env AGENTLOADOUT_SNAPSHOT_URL)
 
     [integrations.openbot_webhook]   # optional: approvals through an OpenBot agent
     url = ""
@@ -30,7 +33,7 @@ from . import paths
 DEFAULTS = {
     "github": {"token_file": ""},
     "web": {"host": "127.0.0.1", "port": 8787, "password_file": "", "idle_shutdown_minutes": 30},
-    "catalog": {"refresh_hours": 24},
+    "catalog": {"refresh_hours": 24, "source": "auto", "snapshot_url": ""},
     "integrations": {"openbot_webhook": {"url": "", "secret_file": ""}},
 }
 
@@ -115,6 +118,21 @@ def web() -> dict:
     if os.environ.get("AGENTLOADOUT_PASSWORD_FILE"):
         w["password_file"] = os.environ["AGENTLOADOUT_PASSWORD_FILE"]
     return w
+
+
+CATALOG_SOURCES = ("auto", "snapshot", "github")
+
+
+def catalog_source() -> str:
+    """auto (default) | snapshot (never the collector) | github (never the snapshot, the old behaviour)."""
+    src = str(load()["catalog"].get("source") or "auto").strip().lower()
+    return src if src in CATALOG_SOURCES else "auto"
+
+
+def snapshot_url() -> str:
+    from . import snapshot
+    return (os.environ.get("AGENTLOADOUT_SNAPSHOT_URL") or str(load()["catalog"].get("snapshot_url") or "")
+            or snapshot.DEFAULT_URL)
 
 
 def openbot_webhook() -> dict:

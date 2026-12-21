@@ -1,0 +1,88 @@
+# Ready-made catalog (snapshot) for new installs: collect from GitHub, export JSON, publish on the
+# `catalog-latest` prerelease. Nothing is published unless the repository variable CATALOG_PUBLISH is "1"
+# (Settings > Secrets and variables > Actions > Variables). Without it the schedule does nothing and a manual
+# run only collects and keeps the files as a workflow artifact (a dry run). Never runs for pull requests.
+name: catalog
+
+on:
+  schedule:
+    - cron: "17 2 * * *"  # daily, 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+
+env:
+  MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/catalog-latest/catalog-manifest.json
+
+jobs:
+  collect:
+    if: vars.CATALOG_PUBLISH == '1' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Empty data folder (never a personal instance)
+        run: echo "AGENTLOADOUT_HOME=$RUNNER_TEMP/agentloadout" >> "$GITHUB_ENV"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          enable-cache: false
+      - name: Start from the last published snapshot (star history, unchanged repos)
+        run: |
+          uv run --no-dev python -m agentloadout.snapshot pull --allow-stale --url "$MANIFEST_URL" \
+            || echo "::notice::No usable snapshot yet; collecting from zero"
+      - name: Collect from GitHub
+        env:
+          GITHUB_TOKEN: ${{ secrets.CATALOG_TOKEN || secrets.GITHUB_TOKEN }}
+          AGENTLOADOUT_REUSE_UNCHANGED: "1"
+        run: uv run --no-dev python -m agentloadout.collector
+      - name: Export snapshot
+        run: uv run --no-dev python -m agentloadout.snapshot export --out dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: catalog
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: collect
+    if: vars.CATALOG_PUBLISH == '1' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: catalog
+          path: dist
+      - name: Publish on the catalog-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          data=$(ls dist/catalog-*.json.gz)
+          test "$(echo "$data" | wc -l)" -eq 1
+          if ! gh release view catalog-latest >/dev/null 2>&1; then
+            gh release create catalog-latest --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Katalog siap pakai" \
+              --notes "Data katalog Agent Loadout, dibuat otomatis setiap hari. Bukan rilis program."
+          fi
+          gh release edit catalog-latest --prerelease --latest=false
+          gh release upload catalog-latest "$data" --clobber
+          # the manifest goes last: clients only see the new file once it is complete
+          gh release upload catalog-latest dist/catalog-manifest.json --clobber
+          # keep the current file and the 3 before it
+          gh release view catalog-latest --json assets --jq '.assets[].name' \
+            | grep -E '^catalog-[0-9]{4}-[0-9]{2}-[0-9]{2}\.json\.gz$' | sort -r | tail -n +5 \
+            | while read -r old; do gh release delete-asset catalog-latest "$old" --yes; done

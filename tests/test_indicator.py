@@ -20,9 +20,9 @@ def status(web):
 
 
 def offline_collect(extra=""):
-    """Python snippet: run the collector with GitHub search replaced (no network)."""
-    return ("from agentloadout import collector\ncollector.search = lambda q, pages=1: []\n"
-            "collector.registry_lookup = lambda full: None\n" + extra)
+    """Python snippet: run the collector with GitHub search replaced (no network); [catalog] source = github."""
+    return ("from agentloadout import collector, config\ncollector.search = lambda q, pages=1: []\n"
+            "collector.registry_lookup = lambda full: None\nconfig.catalog_source = lambda: 'github'\n" + extra)
 
 
 @pytest.fixture

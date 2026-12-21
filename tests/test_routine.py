@@ -83,8 +83,8 @@ def test_failed_backup_still_stops_the_routine(instance):
 def test_new_run_clears_the_previous_error(sb):
     sb.catalog()
     sb.py("from agentloadout import refresh\nrefresh.record_error('kegagalan lama')")
-    code = ("import time\nfrom agentloadout import refresh, collector\ncollector.main = lambda: time.sleep(60)\n"
-            "refresh.run_locked(source='cli', backup=False)")
+    code = ("import time\nfrom agentloadout import refresh, collector, config\ncollector.main = lambda: time.sleep(60)\n"
+            "config.catalog_source = lambda: 'github'\nrefresh.run_locked(source='cli', backup=False)")
     p = subprocess.Popen([sys.executable, "-c", code], env=sb.env)
     try:
         for _ in range(100):

@@ -6,7 +6,8 @@ Without a GitHub token the REST API allows 60 requests per hour. READMEs and pac
 from raw.githubusercontent.com (no API quota). When the API quota runs out, enrichment that needs the API
 (the file tree that finds SKILL.md folders) stops: the item is saved with checked=0 ("belum diperiksa")
 instead of silently empty data, and a later run continues. Items are committed in batches, so a run that
-is stopped keeps what it finished; without a token, unchanged items that were already examined are reused.
+is stopped keeps what it finished; without a token (or with AGENTLOADOUT_REUSE_UNCHANGED=1, set by the CI
+workflow) unchanged items that were already examined are reused.
 """
 import concurrent.futures as cf
 import datetime as dt
@@ -648,10 +649,13 @@ def run(con, t0):
         if row:
             old[row["id"]] = row
     todo, batch, done = [], [], 0
+    # CI (catalog.yml) starts from yesterday's snapshot: the built-in Actions token (1000 requests/hour) is too
+    # small to fetch every repo again, so unchanged repos are reused there even with a token
+    reuse = not _tok or os.environ.get("AGENTLOADOUT_REUSE_UNCHANGED") == "1"
     for c in selected:
         row = old.get(c["repo"]["full_name"].lower())
-        # without a token, an unchanged and already examined repo is not fetched again (resume)
-        if not _tok and row and row["checked"] != 0 and row["pushed_at"] == c["repo"].get("pushed_at"):
+        # an unchanged (same pushed_at) and already examined repo is not fetched again (resume)
+        if reuse and row and row["checked"] != 0 and row["pushed_at"] == c["repo"].get("pushed_at"):
             r = from_db(row, c["repo"])
             r["sources"] = sorted(c["sources"])
             batch.append(r)
@@ -669,7 +673,15 @@ def run(con, t0):
                 r["sources"] = sorted(futs[f]["sources"])
                 batch.append(r)
             except Exception as e:
-                print("  gagal:", futs[f]["repo"]["full_name"], e, flush=True)
+                c = futs[f]
+                print("  gagal:", c["repo"]["full_name"], type(e).__name__, flush=True)
+                # keep it, marked "belum diperiksa", so the next run (and the snapshot) completes it
+                row = old.get(c["repo"]["full_name"].lower())
+                r = from_db(row, c["repo"], checked=False) if row else {
+                    "repo": c["repo"], "kind": c["kind"], "reg": None, "install": [], "env": [],
+                    "risks": risks_for(c["repo"], "", []), "paths": [], "skills": [], "checked": False}
+                r["sources"] = sorted(c["sources"])
+                batch.append(r)
             if len(batch) >= BATCH:
                 done += save_batch(con, batch, stamp)
                 batch = []

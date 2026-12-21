@@ -75,7 +75,8 @@ def maybe_refresh() -> str:
     unchecked = _unchecked_count()
     if refresh.running():
         return "katalog sedang diperbarui di latar belakang" + (" (belum ada data, coba lagi beberapa menit)" if age is None else "")
-    if age is None or age > limit or (unchecked and age > 1):
+    # an existing catalog is re-checked at most once an hour (a snapshot keeps the age of its CI run)
+    if age is None or ((age > limit or (unchecked and age > 1)) and not refresh.cooldown_left(3600)):
         refresh.start_background(source="mcp")
         return "katalog sedang diperbarui di latar belakang" + (" (belum ada data, coba lagi beberapa menit)" if age is None else "")
     note = f"katalog diperbarui {age:.0f} jam lalu"
@@ -87,10 +88,29 @@ def maybe_refresh() -> str:
 
 
 # --------------------------------------------------------------------------- tools
+SNAPSHOT_WAIT = 15  # seconds the first search waits for the ready-made catalog
+
+
+def _wait_for_catalog(seconds: float = SNAPSHOT_WAIT) -> bool:
+    """An empty catalog is being filled in the background (snapshot: seconds): wait briefly so the first
+    answer is complete instead of empty."""
+    import time
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if db.connect().execute("SELECT COUNT(*) FROM items").fetchone()[0]:
+            return True
+        if not refresh.running():
+            return False
+        time.sleep(0.3)
+    return False
+
+
 @server.tool()
 def search_catalog(query: str = "", kind: str = "", category: str = "", sort: str = "momentum", limit: int = 15) -> dict:
     """Search the catalog. kind: mcp | skill | app | "" (all). sort: momentum (trending) | stars | updated | new."""
     status = maybe_refresh()
+    if _catalog_age_hours() is None and _wait_for_catalog():
+        status = maybe_refresh()
     order = {"momentum": "momentum DESC", "stars": "stars DESC", "updated": "pushed_at DESC", "new": "created_at DESC"}.get(sort, "momentum DESC")
     sql, args = "SELECT * FROM items WHERE 1=1", []
     if kind:

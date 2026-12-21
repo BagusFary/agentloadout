@@ -110,6 +110,8 @@ class _GitHubMock:
 
 GITHUB = _GitHubMock()
 os.environ["AGENTLOADOUT_GITHUB_API"] = GITHUB.url  # this pytest process never talks to the real GitHub
+NO_SNAPSHOT = "http://127.0.0.1:9/catalog-manifest.json"  # refused at once: no test downloads the real snapshot
+os.environ["AGENTLOADOUT_SNAPSHOT_URL"] = NO_SNAPSHOT
 
 
 class Sandbox:
@@ -121,7 +123,7 @@ class Sandbox:
         self.port = free_port()
         env = {k: v for k, v in os.environ.items() if k not in _SCRUB and not k.startswith(_SCRUB_PREFIXES)}
         env.update(HOME=str(self.home), AGENTLOADOUT_HOME=str(self.al), AGENTLOADOUT_PORT=str(self.port),
-                   AGENTLOADOUT_GITHUB_API=GITHUB.url,
+                   AGENTLOADOUT_GITHUB_API=GITHUB.url, AGENTLOADOUT_SNAPSHOT_URL=NO_SNAPSHOT,
                    UV_TOOL_DIR=str(root / "uv" / "tools"), UV_TOOL_BIN_DIR=str(root / "uv" / "bin"),
                    UV_CACHE_DIR=str(root / "uv" / "cache"), UV_PYTHON_DOWNLOADS="never",
                    PATH=_safe_path(root), PYTHONUNBUFFERED="1", LANG="C.UTF-8")

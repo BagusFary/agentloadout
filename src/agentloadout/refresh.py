@@ -168,7 +168,7 @@ def _on_term(signum, frame):
 
 
 def run_locked(fd: int | None = None, source: str | None = None, backup: bool = True) -> int:
-    """Back up (optional) and collect while holding the lock (`fd` = lock inherited from start_background).
+    """Back up (optional) and update the catalog (update_catalog) while holding the lock (`fd` = lock inherited from start_background).
     Used by the background worker, `agentloadout refresh` and the daily routine (scripts/collect.py)."""
     if fd is None:
         fd = try_lock()
@@ -190,8 +190,7 @@ def run_locked(fd: int | None = None, source: str | None = None, backup: bool = 
         if backup:
             from . import backup as bk
             bk.main_args([])
-        from . import collector
-        collector.main()
+        update_catalog()
         _write_state(finished_at=now_iso(), ok=True)
         try:  # newer Agent Loadout release? at most once per 24 h, silent on failure (cache read by web/where/MCP)
             from . import selfupdate
@@ -212,6 +211,36 @@ def run_locked(fd: int | None = None, source: str | None = None, backup: bool = 
             signal.signal(signal.SIGTERM, old_term)
         pid_path().unlink(missing_ok=True)
         os.close(fd)
+
+
+def update_catalog():
+    """Fill or update the catalog from the ready-made snapshot or the GitHub collector ([catalog] source).
+
+    auto (default): without a token "update" means downloading the snapshot, so the 60 requests/hour of
+    anonymous GitHub never turn items back into "belum diperiksa". With a token the collector runs once the
+    catalog has data (the first fill is the fast snapshot). When the snapshot fails and the catalog is
+    empty, the old collector is the fallback; when a catalog exists it stays and the error is reported.
+    """
+    from . import config, db, snapshot
+    mode = config.catalog_source()
+    con = db.connect()
+    has_items = snapshot.item_count(con) > 0
+    con.close()
+    if mode == "github" or (mode == "auto" and has_items and config.github_token()):
+        from . import collector
+        collector.main()
+        return
+    try:
+        snapshot.update()
+    except snapshot.SnapshotError as e:
+        if mode == "auto" and not has_items:
+            print(f"Katalog siap pakai tidak bisa dipakai ({e}); mengambil langsung dari GitHub (lebih lambat).",
+                  flush=True)
+            from . import collector
+            collector.main()
+            return
+        raise RuntimeError(f"katalog siap pakai tidak bisa dipakai: {e}"
+                           + ("; katalog yang ada tetap dipakai" if has_items else "")) from None
 
 
 def cooldown_left(seconds: int) -> int:
